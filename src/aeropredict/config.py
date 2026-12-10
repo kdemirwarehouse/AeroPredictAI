@@ -1,0 +1,103 @@
+"""Read experiment settings from YAML relative to the project root."""
+
+import argparse
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+
+@dataclass(frozen=True)
+class DataConfig:
+    """Paths and provenance for a C-MAPSS experiment."""
+
+    subset: str
+    raw_dir: Path
+    interim_dir: Path
+    processed_dir: Path
+    artifacts_dir: Path
+    sources: tuple[str, ...]
+    archive_sha256: str
+
+    def metrics_dir(self) -> Path:
+        """Keep experiments for different subsets in separate directories."""
+        return self.artifacts_dir / "metrics" / self.subset
+
+    def figures_dir(self) -> Path:
+        """Return the subset's figure directory."""
+        return self.artifacts_dir / "figures" / self.subset
+
+    def models_dir(self) -> Path:
+        """Return the subset's model directory."""
+        return self.artifacts_dir / "models" / self.subset
+
+
+@dataclass(frozen=True)
+class TrainingConfig:
+    """Settings governing the baseline and preprocessing protocol."""
+
+    seed: int
+    validation_fraction: float
+    validation_cutoff_fractions: tuple[float, float]
+    rul_cap: int
+    relative_std_threshold: float
+    lags: tuple[int, ...]
+    rolling_windows: tuple[int, ...]
+    ema_span: int
+    permutation_repeats: int
+    random_forest: dict[str, int | float]
+    xgboost: dict[str, int | float]
+
+    def __post_init__(self) -> None:
+        low, high = self.validation_cutoff_fractions
+        if not (0 < self.validation_fraction < 1 and 0 < low < high < 1):
+            raise ValueError("Expected a validation fraction and ordered cutoff bounds in (0, 1)")
+        if min(self.rul_cap, self.ema_span, self.permutation_repeats) < 1:
+            raise ValueError("RUL cap, EMA span, and permutation repeats must be positive")
+        if not 0 <= self.relative_std_threshold < 1:
+            raise ValueError("Relative standard deviation threshold must be in [0, 1)")
+        for values, minimum in ((self.lags, 1), (self.rolling_windows, 2)):
+            if len(set(values)) != len(values) or any(value < minimum for value in values):
+                raise ValueError(f"Expected unique values >= {minimum}: {values}")
+
+
+def project_root() -> Path:
+    """Locate configuration from the checkout or an explicit environment override."""
+    override = os.environ.get("AEROPREDICT_ROOT")
+    if override:
+        return Path(override).resolve()
+    for candidate in (Path.cwd(), *Path.cwd().parents, Path(__file__).resolve().parents[2]):
+        if (candidate / "configs" / "data.yaml").is_file():
+            return candidate
+    raise FileNotFoundError("Set AEROPREDICT_ROOT to the checkout containing configs/data.yaml")
+
+
+def load_data_config(subset: str | None = None) -> DataConfig:
+    """Load dataset configuration, optionally overriding the selected NASA subset."""
+    root = project_root()
+    values = yaml.safe_load((root / "configs" / "data.yaml").read_text(encoding="utf-8"))
+    for key in ("raw_dir", "interim_dir", "processed_dir", "artifacts_dir"):
+        values[key] = root / values[key]
+    values["sources"] = tuple(values["sources"])
+    values["subset"] = subset or values["subset"]
+    return DataConfig(**values)
+
+
+def load_training_config() -> TrainingConfig:
+    """Load reproducible split, feature, and estimator settings."""
+    values = yaml.safe_load(
+        (project_root() / "configs" / "training.yaml").read_text(encoding="utf-8")
+    )
+    for key in ("validation_cutoff_fractions", "lags", "rolling_windows"):
+        values[key] = tuple(values[key])
+    return TrainingConfig(**values)
+
+
+def dataset_parser(description: str) -> argparse.ArgumentParser:
+    """Create the common command-line parser for dataset tasks."""
+    from aeropredict.data.ingestion import SUBSETS
+
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--subset", choices=SUBSETS)
+    return parser

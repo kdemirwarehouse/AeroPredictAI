@@ -1,0 +1,10 @@
+subset: FD001
+raw_dir: data/raw/cmapss
+interim_dir: data/interim
+processed_dir: data/processed
+artifacts_dir: artifacts
+sources:
+  - https://phm-datasets.s3.amazonaws.com/NASA/6.+Turbofan+Engine+Degradation+Simulation+Data+Set.zip
+  - https://data.nasa.gov/docs/legacy/CMAPSSData.zip
+  - https://zenodo.org/records/15346912/files/CMAPSSData.zip?download=1
+archive_sha256: 74bef434a34db25c7bf72e668ea4cd52afe5f2cf8e44367c55a82bfd91a5a34f
