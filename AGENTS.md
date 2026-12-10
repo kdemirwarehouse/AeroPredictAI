@@ -4,7 +4,7 @@ Before editing, read this file, [project state](docs/PROJECT_STATE.md), [decisio
 
 ## Project and scope
 
-AeroPredict AI studies whether simulated turbofan sensor histories can predict remaining useful life early enough to inform maintenance research. Day 1 establishes a reproducible FD001 benchmark. See the [roadmap](docs/ROADMAP.md) for time-series modeling, anomaly detection, and deployment. Simulated data and single-split results are limitations. The project is a research and education prototype.
+AeroPredict AI studies whether simulated turbofan sensor histories can predict remaining useful life early enough to inform maintenance research. Day 1 establishes a reproducible FD001 benchmark. See the [roadmap](docs/ROADMAP.md) for time-series modeling, anomaly detection, and deployment. Simulated data, one FD001 regime, and a single 20-engine validation split limit generalization. The validation cutoffs omit short-RUL examples covered by the official test. The project is a research and education prototype.
 
 ## Architecture and conventions
 
