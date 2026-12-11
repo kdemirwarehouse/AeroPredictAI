@@ -57,6 +57,16 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip check
 ```
 
+Deep learning models are optional. The base install and CI do not need PyTorch. To add it, install the `dl` extra, and on machines without a GPU prefer the smaller CPU wheel:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e '.[dev,dl]'
+# CPU-only wheel (smaller download), if the default index pulls CUDA builds:
+.\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+```
+
+All `torch` imports live under `src/aeropredict/deep/`.
+
 On macOS or Linux use `.venv/bin/python` in place of the Windows interpreter path. The reference constraints record the core Windows/CPython 3.12 environment. Without those constraints, the package resolves versions in the ranges declared by `pyproject.toml`.
 
 ## Usage

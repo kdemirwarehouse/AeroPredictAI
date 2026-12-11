@@ -61,6 +61,31 @@ class ProtocolConfig:
 
 
 @dataclass(frozen=True)
+class DeepConfig:
+    """Sliding-window and optimisation settings shared by the deep models."""
+
+    window: int = 30
+    early_stopping_fraction: float = 0.15
+    max_epochs: int = 40
+    patience: int = 6
+    batch_size: int = 256
+    learning_rate: float = 1e-3
+    weight_decay: float = 1e-4
+    mlp_hidden: tuple[int, ...] = (64, 32)
+    mlp_dropout: float = 0.1
+
+    def __post_init__(self) -> None:
+        if min(self.window, self.max_epochs, self.patience, self.batch_size) < 1:
+            raise ValueError("Window, epochs, patience, and batch size must be positive")
+        if not 0 < self.early_stopping_fraction < 1:
+            raise ValueError("early_stopping_fraction must be in (0, 1)")
+        if self.learning_rate <= 0 or self.weight_decay < 0 or not 0 <= self.mlp_dropout < 1:
+            raise ValueError("Invalid learning rate, weight decay, or dropout")
+        if not self.mlp_hidden or min(self.mlp_hidden) < 1:
+            raise ValueError("mlp_hidden needs positive layer widths")
+
+
+@dataclass(frozen=True)
 class TrainingConfig:
     """Settings governing the baseline and preprocessing protocol."""
 
@@ -76,6 +101,7 @@ class TrainingConfig:
     random_forest: dict[str, int | float]
     xgboost: dict[str, int | float]
     protocol: ProtocolConfig = field(default_factory=ProtocolConfig)
+    deep: DeepConfig = field(default_factory=DeepConfig)
 
     def __post_init__(self) -> None:
         low, high = self.validation_cutoff_fractions
@@ -122,7 +148,10 @@ def load_training_config() -> TrainingConfig:
     protocol = values.pop("protocol", {})
     if "cutoff_rul_range" in protocol:
         protocol["cutoff_rul_range"] = tuple(protocol["cutoff_rul_range"])
-    return TrainingConfig(**values, protocol=ProtocolConfig(**protocol))
+    deep = values.pop("deep", {})
+    if "mlp_hidden" in deep:
+        deep["mlp_hidden"] = tuple(deep["mlp_hidden"])
+    return TrainingConfig(**values, protocol=ProtocolConfig(**protocol), deep=DeepConfig(**deep))
 
 
 def dataset_parser(description: str) -> argparse.ArgumentParser:
