@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Day 2 final selection: added `aeropredict.evaluation.selection` and `scripts/select_model.py` (frozen rule, ADR 008), `aeropredict.evaluation.final` and `scripts/final_evaluation.py` (refit family-best variants on all 100 training engines, three seeds and fixed epochs for deep models, one official test scoring), the seed-ensemble `aeropredict.deep.bundle` with a Day 1-style `predict(observations)`, the `final` figure stage, and `notebooks/04_cv_and_deep_models.ipynb`. The Day 1 official-test table and bundle are unchanged.
 - Added `train_window_stride` and `num_threads` to the `deep` config (speed-only, shared by all deep models) and recorded them in an ADR 007 addendum. Ran MLP, CNN, LSTM, and GRU with the full protocol; the benchmark card compares 15 folds again.
 - Added masked LSTM, GRU, and 1D-CNN networks with per-model settings under `deep.models` (replacing `mlp_hidden`/`mlp_dropout`), parameter-count logging, and `fit_seconds`, `epochs`, `best_epoch`, `parameters` columns in `cv_metrics.csv` for deep models. `evaluate_cv.py --models` accepts `lstm`, `gru`, and `cnn`.
 - Added the optional `dl` extra and `aeropredict.deep`: causal sliding windows with edge padding and masks (`windows.py`), a seeded AdamW/MSE trainer with early stopping on held-out fitting engines (`training.py`), and a validation MLP (`models.py`). Settings live in the new `deep` section of `configs/training.yaml`. Recorded ADR 007.
