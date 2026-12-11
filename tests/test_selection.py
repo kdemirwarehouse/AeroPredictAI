@@ -50,3 +50,13 @@ def test_selection_record_and_epoch_medians() -> None:
     assert record["family_best"]["GRU"]["final_epochs"] == 20 and "dummy" not in str(
         record["family_best"]
     )
+
+
+def test_band_rmse_uses_half_open_bands() -> None:
+    import numpy as np
+
+    from aeropredict.evaluation.final import band_rmse
+
+    truth = np.array([10.0, 30.0, 79.0, 80.0, 150.0])
+    result = band_rmse(truth, truth + np.array([1.0, 2.0, 2.0, 3.0, 3.0]), 150)
+    assert result == {"rmse_0-30": 1.0, "rmse_30-80": 2.0, "rmse_80-150": 3.0}

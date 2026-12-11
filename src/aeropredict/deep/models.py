@@ -1,6 +1,5 @@
 """Network architectures. Every network maps (window, mask) to one scaled RUL per sample."""
 
-from collections.abc import Callable
 from typing import Any
 
 import torch
@@ -98,40 +97,26 @@ class MaskedCNN(nn.Module):
         return self.head(pooled).squeeze(-1)
 
 
-def _params(config: TrainingConfig, name: str) -> dict[str, Any]:
-    return config.deep.models[name]
+ARCHITECTURES = ("mlp", "lstm", "gru", "cnn")
 
 
-def _mlp(window: int, features: int, config: TrainingConfig) -> nn.Module:
-    p = _params(config, "mlp")
-    return WindowMLP(window, features, tuple(p["hidden"]), p["dropout"])
-
-
-def _recurrent(cell: str) -> Callable[[int, int, TrainingConfig], nn.Module]:
-    def build(window: int, features: int, config: TrainingConfig) -> nn.Module:
-        p = _params(config, cell)
-        return RecurrentRegressor(cell, features, p["hidden"], p["layers"], p["dropout"])
-
-    return build
-
-
-def _cnn(window: int, features: int, config: TrainingConfig) -> nn.Module:
-    p = _params(config, "cnn")
-    return MaskedCNN(features, list(p["channels"]), p["kernel"], p["dropout"])
-
-
-ARCHITECTURES: dict[str, Callable[[int, int, TrainingConfig], nn.Module]] = {
-    "mlp": _mlp,
-    "lstm": _recurrent("lstm"),
-    "gru": _recurrent("gru"),
-    "cnn": _cnn,
-}
+def build_network(name: str, window: int, features: int, params: dict[str, Any]) -> nn.Module:
+    """Instantiate an architecture from explicit hyperparameters (used by saved bundles)."""
+    if name == "mlp":
+        return WindowMLP(window, features, tuple(params["hidden"]), params["dropout"])
+    if name in ("lstm", "gru"):
+        return RecurrentRegressor(
+            name, features, params["hidden"], params["layers"], params["dropout"]
+        )
+    if name == "cnn":
+        return MaskedCNN(features, list(params["channels"]), params["kernel"], params["dropout"])
+    raise ValueError(f"Unknown deep architecture {name!r}; expected one of {list(ARCHITECTURES)}")
 
 
 def make_network(name: str, window: int, features: int, config: TrainingConfig) -> nn.Module:
-    """Instantiate a registered architecture."""
+    """Instantiate an architecture with the hyperparameters from ``config.deep.models``."""
     if name not in ARCHITECTURES:
         raise ValueError(
             f"Unknown deep architecture {name!r}; expected one of {list(ARCHITECTURES)}"
         )
-    return ARCHITECTURES[name](window, features, config)
+    return build_network(name, window, features, config.deep.models[name])

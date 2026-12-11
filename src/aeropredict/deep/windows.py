@@ -32,6 +32,21 @@ def engine_windows(
     return windows, steps >= 0
 
 
+class FrozenScaler:
+    """Median imputation and standardisation with stored parameters (no scikit-learn)."""
+
+    def __init__(self, medians: list[float], mean: list[float], scale: list[float]) -> None:
+        self.medians = np.asarray(medians, dtype=float)
+        self.mean = np.asarray(mean, dtype=float)
+        self.scale = np.asarray(scale, dtype=float)
+
+    def transform(self, values: pd.DataFrame | NDArray[np.floating]) -> NDArray[np.float64]:
+        """Fill missing values with the fitted medians, then centre and scale."""
+        array = np.asarray(values, dtype=float)
+        array = np.where(np.isnan(array), self.medians, array)
+        return (array - self.mean) / self.scale
+
+
 class WindowBuilder:
     """Select sensors and scale them on fitting engines, then emit causal windows.
 
@@ -39,9 +54,30 @@ class WindowBuilder:
     Median imputation and standardisation are fitted on the fitting engines' rows only.
     """
 
-    def __init__(self, config: TrainingConfig) -> None:
+    def __init__(self, config: TrainingConfig | None = None, window: int | None = None) -> None:
+        if config is None and window is None:
+            raise ValueError("Provide a config or an explicit window length")
         self.config = config
-        self.window = config.deep.window
+        self.window = window if window is not None else config.deep.window
+
+    def state(self) -> dict:
+        """Return the fitted sensors and scaling parameters as plain Python values."""
+        imputer, scaler = self.scaler_.named_steps["imputer"], self.scaler_.named_steps["scaler"]
+        return {
+            "window": self.window,
+            "sensors": list(self.sensors_),
+            "medians": imputer.statistics_.tolist(),
+            "mean": scaler.mean_.tolist(),
+            "scale": scaler.scale_.tolist(),
+        }
+
+    @classmethod
+    def from_state(cls, state: dict) -> "WindowBuilder":
+        """Rebuild a fitted builder from ``state()``."""
+        builder = cls(window=state["window"])
+        builder.sensors_ = list(state["sensors"])
+        builder.scaler_ = FrozenScaler(state["medians"], state["mean"], state["scale"])
+        return builder
 
     def fit(self, fitting: pd.DataFrame) -> "WindowBuilder":
         """Fit the sensor filter and scaler on the fitting engines."""
