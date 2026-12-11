@@ -76,3 +76,9 @@
 - **No tuning on CV results**. These values were fixed before any CV run and must not be adjusted by looking at CV scores. Tuning is a separate Day 6 task with Optuna.
 - **Compute rule**. A model whose projected full run (3 repeats × 5 folds) exceeds 30 minutes on the reference workstation is not run without approval.
 
+### ADR 007 addendum · Speed-only training settings
+
+- **Decision**. All deep models (MLP, LSTM, GRU, CNN) share `train_window_stride: 2` (training windows from every second cycle of each engine; validation cutoffs and early-stopping windows are unchanged), `batch_size: 256`, and `num_threads: 10` (the reference CPU's physical cores). Windows are pre-built tensors batched by hand, so no DataLoader or worker processes are involved (equivalent to `num_workers=0`, safe on Windows). `max_epochs` and `patience` are unchanged.
+- **Rationale**. These settings were chosen for speed before looking at any CV score of the sequence models and are not tuned. Halving the training windows halves an epoch's cost.
+- **Trade-offs**. Neighbouring windows overlap almost completely, so the loss of information is small but not zero. MLP results from before this change used stride 1 and are not directly comparable.
+

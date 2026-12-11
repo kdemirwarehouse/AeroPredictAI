@@ -69,6 +69,8 @@ class DeepConfig:
     max_epochs: int = 40
     patience: int = 6
     batch_size: int = 256
+    train_window_stride: int = 1
+    num_threads: int = 0
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     models: dict[str, dict[str, object]] = field(
@@ -83,6 +85,8 @@ class DeepConfig:
     def __post_init__(self) -> None:
         if min(self.window, self.max_epochs, self.patience, self.batch_size) < 1:
             raise ValueError("Window, epochs, patience, and batch size must be positive")
+        if self.train_window_stride < 1 or self.num_threads < 0:
+            raise ValueError("train_window_stride must be >= 1 and num_threads >= 0 (0 = default)")
         if not 0 < self.early_stopping_fraction < 1:
             raise ValueError("early_stopping_fraction must be in (0, 1)")
         if self.learning_rate <= 0 or self.weight_decay < 0:

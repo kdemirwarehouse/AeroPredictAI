@@ -23,8 +23,13 @@ LOGGER = logging.getLogger(__name__)
 TARGET_COLUMN = "rul_piecewise"
 
 
-def seed_everything(seed: int) -> None:
-    """Seed Python, NumPy, and torch and request deterministic CPU kernels."""
+def seed_everything(seed: int, num_threads: int = 0) -> None:
+    """Seed Python, NumPy, and torch, request deterministic kernels, and set CPU threads.
+
+    ``num_threads`` of 0 keeps the torch default; larger values are capped at the CPU count.
+    """
+    if num_threads > 0:
+        torch.set_num_threads(min(num_threads, os.cpu_count() or num_threads))
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     random.seed(seed)
     np.random.seed(seed)
@@ -51,14 +56,14 @@ class DeepRegressor:
     def fit(self, fitting: pd.DataFrame) -> "DeepRegressor":
         """Train with AdamW and MSE, restoring the best early-stopping epoch."""
         deep = self.config.deep
-        seed_everything(self.seed)
+        seed_everything(self.seed, deep.num_threads)
         started = time.perf_counter()
         self.builder_ = WindowBuilder(self.config).fit(fitting)
         train_ids, stop_ids = split_early_stopping_engines(
             fitting["unit_id"].to_numpy(), deep.early_stopping_fraction, self.seed
         )
         self.early_stopping_engines_ = stop_ids
-        x_train, y_train = self._tensors(fitting, train_ids)
+        x_train, y_train = self._tensors(fitting, train_ids, deep.train_window_stride)
         x_stop, y_stop = self._tensors(fitting, stop_ids)
         self.network_ = make_network(
             self.architecture, self.builder_.window, self.builder_.n_features, self.config
@@ -99,6 +104,8 @@ class DeepRegressor:
                 "details": {
                     "architecture": self.architecture,
                     "parameters": self.n_parameters_,
+                    "train_windows": len(x_train[0]),
+                    "threads": torch.get_num_threads(),
                     "seconds": round(self.fit_seconds_, 2),
                     "epochs": self.epochs_run_,
                     "best_epoch": best_epoch,
@@ -116,9 +123,17 @@ class DeepRegressor:
         return np.maximum(scaled.astype(np.float64) * self.config.rul_cap, 0.0)
 
     def _tensors(
-        self, frame: pd.DataFrame, engines: NDArray[np.integer]
+        self, frame: pd.DataFrame, engines: NDArray[np.integer], stride: int = 1
     ) -> tuple[tuple[torch.Tensor, torch.Tensor], torch.Tensor]:
+        """Pre-build windows as tensors; ``stride`` keeps every n-th cycle of each engine.
+
+        Windows are built from the complete history first, so thinning never changes
+        what a kept window contains.
+        """
         subset = frame.loc[frame["unit_id"].isin(engines)]
         windows, mask = self.builder_.transform(subset)
+        if stride > 1:
+            keep = ((subset["cycle"] - 1) % stride == 0).to_numpy()
+            subset, windows, mask = subset.loc[keep], windows[keep], mask[keep]
         target = subset[TARGET_COLUMN].to_numpy(dtype=np.float32) / self.config.rul_cap
         return (torch.from_numpy(windows), torch.from_numpy(mask)), torch.from_numpy(target)

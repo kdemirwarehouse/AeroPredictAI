@@ -8,6 +8,7 @@ pytest.importorskip("torch")
 from aeropredict.config import load_training_config  # noqa: E402
 from aeropredict.data.preprocessing import add_training_rul  # noqa: E402
 from aeropredict.deep.training import DeepRegressor  # noqa: E402
+from aeropredict.deep.windows import WindowBuilder  # noqa: E402
 
 
 def small_config():
@@ -61,3 +62,16 @@ def test_predictions_are_never_negative(fleet) -> None:
     model = DeepRegressor("mlp", config, seed=2).fit(data)
     model.network_.layers[-1].bias.data.fill_(-50.0)
     assert (model.predict(data) == 0).all()
+
+
+def test_train_window_stride_thins_windows_without_changing_them(fleet) -> None:
+    config = small_config()
+    data = add_training_rul(fleet(units=6), config.rul_cap)
+    model = DeepRegressor("mlp", config, seed=1)
+    model.builder_ = WindowBuilder(config).fit(data)
+    engines = data["unit_id"].unique()
+    (full, _), _ = model._tensors(data, engines, 1)
+    (thin, _), target = model._tensors(data, engines, 2)
+    keep = ((data["cycle"] - 1) % 2 == 0).to_numpy()
+    assert len(thin) == keep.sum() == len(target)
+    np.testing.assert_array_equal(thin.numpy(), full.numpy()[keep])

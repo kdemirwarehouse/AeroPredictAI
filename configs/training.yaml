@@ -37,6 +37,11 @@ deep:
   max_epochs: 40
   patience: 6
   batch_size: 256
+  # Speed-only settings, applied to every deep model and chosen without looking at CV scores
+  # (ADR 007). Training windows use every 2nd cycle of each engine; validation cutoffs and the
+  # early-stopping windows are unchanged. num_threads = physical cores of the reference CPU.
+  train_window_stride: 2
+  num_threads: 10
   learning_rate: 0.001
   weight_decay: 0.0001
   # Fixed a priori, not tuned on CV results (ADR 007). Tuning is a separate Day 6 task.
