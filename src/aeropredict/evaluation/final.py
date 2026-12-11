@@ -36,6 +36,8 @@ LOGGER = logging.getLogger(__name__)
 DEEP = ("mlp", "cnn", "lstm", "gru")
 SEEDS = (42, 43, 44)
 METRICS_FILE = "day2_official_test_metrics.csv"
+# float32 networks give different low bits for different batch shapes; 1e-4 cycles is negligible.
+RELOAD_TOLERANCE = 1e-4
 
 
 def band_rmse(truth: np.ndarray, estimate: np.ndarray, limit: int) -> dict[str, float]:
@@ -149,7 +151,7 @@ def run_final(data: DataConfig, config: TrainingConfig, force: bool = False) -> 
         save_bundle(bundles[chosen_name], path)
         reloaded = load_bundle(path).predict(test).loc[last].to_numpy()
     reload_gap = float(np.max(np.abs(reloaded - ensemble[chosen])))
-    if reload_gap > 1e-6:
+    if reload_gap > RELOAD_TOLERANCE:
         raise AssertionError(f"Reloaded bundle differs from fitted models by {reload_gap}")
 
     summary = {
