@@ -115,6 +115,45 @@ All four families selected piecewise supervision. Dummy selected snapshot featur
 
 XGBoost had the lowest official test error. That result stays observational because model selection was frozen on validation. [Day 1 findings](docs/PROJECT_STATE.md).
 
+## Day 2: robust evaluation and deep models
+
+**Protocol.** Candidates are scored with 5-fold GroupKFold repeated over 3 seeds on the 100 official FD001 training engines, with five seeded cutoffs per validation engine (true RUL 5-200). Ranking and selection use only cutoffs with true RUL <= 150 (the NASA test maximum is 145). Uncertainty comes from an engine-level 95% bootstrap, and each candidate is compared with the best through a paired difference ([ADR 006](docs/DECISIONS.md)). The deep models (MLP, CNN, LSTM, GRU) read 30-cycle sensor windows with fixed, untuned hyperparameters ([ADR 007](docs/DECISIONS.md)). The selection rule was frozen from CV before the official test was scored ([ADR 008](docs/DECISIONS.md)).
+
+**CV main ranking (top 8 of 16 candidates, 15 folds, RMSE in cycles).**
+
+| # | Candidate | RMSE (mean ± std) | 95% CI | First places | Δ vs best [CI] |
+| ---: | --- | ---: | --- | ---: | --- |
+| 1 | GRU window | 17.33 ± 1.53 | [16.59, 18.19] | 5 | n/a |
+| 2 | LSTM window | 17.92 ± 1.10 | [16.98, 18.97] | 6 | +0.55 [0.00, +1.12] |
+| 3 | MLP window | 18.43 ± 1.61 | [17.63, 19.36] | 3 | +1.08 [+0.49, +1.69] |
+| 4 | XGBoost temporal piecewise | 19.58 ± 1.72 | [18.40, 20.95] | 1 | +2.26 [+1.27, +3.21] |
+| 5 | Random Forest temporal piecewise | 20.50 ± 1.84 | [19.13, 22.03] | 0 | +3.20 [+2.10, +4.29] |
+| 6 | XGBoost snapshot piecewise | 21.24 ± 1.89 | [19.68, 23.05] | 0 | +3.95 [+2.56, +5.33] |
+| 7 | Random Forest snapshot piecewise | 21.32 ± 1.93 | [19.75, 23.15] | 0 | +4.03 [+2.65, +5.41] |
+| 8 | Linear Regression temporal piecewise | 22.34 ± 1.50 | [21.19, 23.62] | 0 | +5.00 [+4.09, +5.95] |
+
+The CNN is 10th (26.10). Mean Kendall tau between fold rankings is 0.873. The full card is `artifacts/metrics/FD001/benchmark_card.md`.
+
+**RUL band findings (CV, RMSE).** For true RUL 0-30 the recurrent models and the MLP are at 5.4-5.5 against 8.3 for XGBoost. For 30-80 they are at 17.2-17.9 against 21.3. In 80-150 the gap is small (GRU 20.1, XGBoost 21.3). **In the short bands the MLP is as good as the LSTM and GRU, so most of the gain comes from feeding the raw sensor window, not from the sequential architecture.** Every model trained on the 125-capped target is biased by about -54 cycles above RUL 150.
+
+**Day 2 official test (100 endpoints, scored once after the selection was committed).** Each family's best CV variant was refit on all 100 training engines. Deep models use the median CV best epoch and three seeds, and the test prediction is the seed mean. PHM is the total penalty over 100 engines. Day 1's table above is unchanged.
+
+| Family | MAE | RMSE | R² | PHM | RMSE 0-30 | RMSE 30-80 | RMSE 80-150 | RMSE over 3 seeds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **GRU (selected)** | 11.08 | 15.19 | 0.87 | 381.0 | 3.21 | 19.76 | 16.53 | 15.28-15.83 |
+| LSTM | 10.98 | 14.56 | 0.88 | 341.8 | 3.33 | 19.01 | 15.79 | 14.80-15.63 |
+| MLP | 11.23 | 15.09 | 0.87 | 331.8 | 3.89 | 16.66 | 17.50 | 15.65-15.82 |
+| XGBoost | 11.70 | 15.58 | 0.86 | 357.1 | 9.09 | 17.37 | 17.14 | n/a |
+| Random Forest | 12.86 | 17.34 | 0.83 | 501.5 | 13.01 | 18.24 | 18.68 | n/a |
+| Linear Regression | 15.67 | 19.87 | 0.77 | 716.5 | 18.75 | 20.22 | 20.24 | n/a |
+| CNN | 15.50 | 20.40 | 0.76 | 1697.7 | 22.28 | 23.24 | 18.28 | 21.21-22.79 |
+
+The Linear, Random Forest, and XGBoost rows equal the Day 1 table, which confirms the scoring is aligned. LSTM and MLP scored better than the selected GRU on the test, and XGBoost has a lower PHM. These are observations only; the selection was not changed. The top four are within 1.0 cycles of each other, which is about the same size as the seed spread and well inside what 100 engines can resolve.
+
+**CV and test agree.** The family ordering is similar (Spearman 0.89 across the seven families), and the CNN is last in both. Test RMSE is 2-4 cycles lower than CV for every family, because the CV cutoffs cover RUL up to 150 uniformly while the official test endpoints cluster at longer remaining life with different engine mix. The three leading deep models swap places within 0.6 cycles, so CV picked the right group but not the exact order. For the selected GRU, error is largest in the 30-80 band (19.8), where XGBoost and the MLP are better on the test (17.4 and 16.7), although CV had GRU ahead there. The very short band (0-30) is where the sequence-window models gain most.
+
+Run order: `python scripts/evaluate_cv.py`, `python scripts/select_model.py`, `python scripts/final_evaluation.py` (needs the `dl` extra), then `python scripts/generate_figures.py --stage final`. The selected bundle is `artifacts/models/FD001/day2_selected.pt`, reloadable through `aeropredict.deep.bundle.load_deep_bundle(path).predict(observations)`. The Day 1 bundle is kept. See notebook `04_cv_and_deep_models.ipynb`.
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)

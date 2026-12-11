@@ -51,7 +51,7 @@ def cv_vs_test_figure(
         axis.set_yticks(positions, table["family"])
         axis.grid(axis="x")
         axis.set(title=f"{caption} · CV estimate vs official test", xlabel="RMSE (cycles)")
-        axis.legend(loc="lower right", fontsize=8)
+        axis.legend(loc="upper right", fontsize=8)
         return save_figure(figure, directory, "cv_vs_official_test")
 
 
