@@ -34,11 +34,7 @@ Install with `python -m pip install -e '.[dev,dl]'` (CPU wheel: `--index-url htt
 
 ## Sequence models
 
-`lstm`, `gru`, and `cnn` are registered in `deep/models.py` and `DEEP_MODELS`; hyperparameters are fixed in `deep.models` of `configs/training.yaml` and must not be tuned on CV (Day 6 Optuna task). On the reference CPU a fold takes about 15 s (MLP), 140 s (CNN), 465 s (LSTM), and about 570 s (GRU), so full 15-fold runs project to about 4, 35, 116, and 143 minutes. Only the MLP has a full run; LSTM and CNN have `--quick` rows (repeat 0) and GRU has none. The benchmark card therefore compares on the 5 common folds until the others run fully (for example `python scripts/evaluate_cv.py --subset FD001 --models gru`). Per-fold time, epochs, best epoch, and parameters are in `cv_metrics.csv`.
-
-## Paused: speed-up of the sequence models (2026-12-11)
-
-Work stopped by the user before any speed-up was applied; no code or config changed after PR #4 (open, not merged). Measured so far: batch size 256, 14,144 training windows and 56 steps per epoch on fold 0, 15 retained sensors, `torch.get_num_threads()` = 10 (10 physical cores, 16 logical), typically 12–32 epochs. Planned, not done: apply the same speed-only settings to all four deep models and write them to `deep` in `configs/training.yaml` (`batch_size` 256, `train_window_stride` 2 for training windows only, `num_threads` 10, pre-built tensors with no DataLoader workers) without looking at scores, note this in ADR 007, rerun `--quick` for the four models, and run a model fully only if its projection is under 45 minutes. The per-epoch timing script was not run (a scratch script named `profile.py` shadowed the standard library and failed). No training process is running. LSTM, GRU, and CNN still have no full runs, so the card compares on 5 folds.
+`mlp`, `lstm`, `gru`, and `cnn` all have full 15-fold runs in `cv_predictions` with the speed-only settings in `deep` (`train_window_stride` 2, `num_threads` 10, batch 256; ADR 007 addenda), and the card shows 15 common folds. Hyperparameters in `deep.models` are fixed and must not be tuned on CV (Day 6 Optuna task). Rerun one model with `python scripts/evaluate_cv.py --subset FD001 --models gru` (other models' rows stay). Full-run time on the reference CPU: MLP 0.5 min, CNN 2 min, LSTM 15 min, GRU 48 min under load (about 25 when idle); per-fold fit time, epochs, best epoch, and parameters are in `cv_metrics.csv`. Next: run the official test once for the frozen candidates, as a separate task.
 
 ## Branch and PR workflow
 
