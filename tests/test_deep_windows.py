@@ -5,17 +5,7 @@ import numpy as np
 import pandas as pd
 
 from aeropredict.config import load_training_config
-from aeropredict.data.ingestion import COLUMNS
 from aeropredict.deep.windows import WindowBuilder, engine_windows, split_early_stopping_engines
-
-
-def fleet(units: int = 6, seed: int = 0) -> pd.DataFrame:
-    rng = np.random.default_rng(seed)
-    rows = []
-    for unit in range(1, units + 1):
-        for cycle in range(1, int(rng.integers(40, 60)) + 1):
-            rows.append((unit, cycle, 0, 0, 100, 5.0, *rng.normal(size=20)))
-    return pd.DataFrame(rows, columns=COLUMNS)
 
 
 def test_window_never_contains_future_cycles() -> None:
@@ -42,7 +32,7 @@ def test_edge_padding_and_mask() -> None:
     assert mask[3:].all() and mask.sum(axis=1).tolist() == [1, 2, 3, 4, 4, 4, 4]
 
 
-def test_builder_fits_on_fitting_engines_and_selects_rows() -> None:
+def test_builder_fits_on_fitting_engines_and_selects_rows(fleet) -> None:
     config = load_training_config()
     data = fleet()
     fitting, validation = data[data["unit_id"] <= 4], data[data["unit_id"] > 4]
