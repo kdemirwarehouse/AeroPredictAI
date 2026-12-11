@@ -32,3 +32,4 @@ Verify the requested outcome through its normal entry point, run relevant tests,
 - When the work is finished and the checks pass, open a pull request with `gh pr create`. Describe what changed, the commands you ran, and the limitations.
 - Never merge a pull request, enable auto-merge, or push directly to `main`. Only the repository owner merges.
 - `.claude/settings.json` denies merge commands and pushes to `main` as a technical guard.
+- A PR is ready only when the CI test job passes.
