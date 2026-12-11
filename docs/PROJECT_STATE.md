@@ -78,3 +78,23 @@ The `dl` extra, `aeropredict.deep`, and `--models`/`--quick` in `evaluate_cv.py`
 
 On the five folds all candidates share (repeat 0), the MLP has main RMSE 17.57 ± 0.92 (CI [16.21, 18.92]) against 19.59 for XGBoost temporal piecewise, and ΔRMSE of +2.04 [+0.68, +3.38] for XGBoost. This only shows the pipeline runs end to end. It is a single repeat, untuned, and the paired interval covers engine sampling only. Run without `--quick` before drawing conclusions. In the 150+ band the MLP has bias −54 like the other 125-capped models.
 
+## Day 2 · Sequence models · 2026-12-11
+
+LSTM, GRU, and CNN were added with fixed hyperparameters (ADR 007 addendum). Official test not used. Run status, because of the 30-minute rule:
+
+| Model | Parameters | Fold time (mean) | Epochs / best epoch (mean) | Run |
+| --- | ---: | ---: | ---: | --- |
+| MLP | 30,977 | 15 s (227 s for 15 folds) | 29.3 / 23.7 | full, 5 folds × 3 repeats |
+| CNN | 33,665 | 138 s | 22.8 / 16.8 | quick (690 s); full projected ~35 min, not run |
+| LSTM | 54,081 | 465 s | 19.2 / 13.2 | quick (2,327 s); full projected ~116 min, not run |
+| GRU | 40,577 | about 570 s (2 folds) | 18, 22 / 12, 16 | quick stopped after 2 folds; full projected ~143 min, not run |
+
+Timings varied between folds (LSTM 214–728 s), so projections are rough. GRU has no rows in `cv_predictions`.
+
+**Card.** It cannot show 15 common folds: LSTM and CNN cover only repeat 0, so the card compares everything on the 5 shared folds. A 15-fold comparison without LSTM and CNN is in the local `card_15folds/`.
+
+- **MLP quick result held up.** Repeat 0 gives the same 17.57 main RMSE (training is deterministic). Over all 15 folds the MLP has 16.92 ± 1.22, CI [16.15, 17.74], first in 15 of 15 folds, and the closest baseline (XGBoost temporal piecewise, 19.58) trails by 2.70 [+1.60, +3.75]. Mean Kendall tau 0.897. The MLP's 2.7-cycle edge over the best tree model is therefore not an engine-sampling artifact, though intervals ignore refit variance and nothing was tuned for either side.
+- **5-fold card (repeat 0):** MLP 17.57, LSTM 18.77 (Δ +1.19 [+0.24, +2.20]), XGBoost temporal piecewise 19.59 (+2.04 [+0.68, +3.38]), then Random Forest temporal piecewise 20.80. No candidate is indistinguishable from the best. The CNN is 9th at 25.44 (Δ +7.87 [+6.19, +9.59]), behind every piecewise tree and linear model, with a larger error in the short bands (0–30: 18.7).
+- **Short RUL bands (5 folds, RMSE).** 0–30: MLP 4.4, LSTM 5.7, best tree 9.1 (XGBoost temporal piecewise) or 8.8 (XGBoost temporal linear). 30–80: MLP 18.0, LSTM 19.1, XGBoost 20.6. So the LSTM beats the trees in both short bands, but the MLP does better than the LSTM. The 150+ band is still won by linear-target models, since all 125-capped models have bias near −54 there.
+- Limits: LSTM and CNN use a single repeat, no GRU result, untuned hyperparameters, and one subset.
+

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added masked LSTM, GRU, and 1D-CNN networks with per-model settings under `deep.models` (replacing `mlp_hidden`/`mlp_dropout`), parameter-count logging, and `fit_seconds`, `epochs`, `best_epoch`, `parameters` columns in `cv_metrics.csv` for deep models. `evaluate_cv.py --models` accepts `lstm`, `gru`, and `cnn`.
 - Added the optional `dl` extra and `aeropredict.deep`: causal sliding windows with edge padding and masks (`windows.py`), a seeded AdamW/MSE trainer with early stopping on held-out fitting engines (`training.py`), and a validation MLP (`models.py`). Settings live in the new `deep` section of `configs/training.yaml`. Recorded ADR 007.
 - `scripts/evaluate_cv.py` gained `--models` and `--quick`, and merges new predictions into the saved CV tables instead of overwriting them. The benchmark card compares candidates on their common folds when coverage differs.
 - Added `aeropredict.evaluation.benchmark`: benchmark card with fold mean/std, engine-level bootstrap intervals, RUL-band errors, rank stability (first places, Kendall tau), and paired comparisons against the best candidate. Ranking uses true RUL ≤ `protocol.selection_max_rul` (150); RUL > 150 is reported separately (ADR 006 addendum).
