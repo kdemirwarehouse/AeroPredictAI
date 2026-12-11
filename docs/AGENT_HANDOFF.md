@@ -24,6 +24,10 @@ Day 1 built and published a local FD001 benchmark. NASA Open Data supplied the v
 
 `src/aeropredict/data/splitting.py` has `repeated_group_folds` and `multi_cutoff_endpoints`. `src/aeropredict/evaluation/cross_validation.py` owns fold scoring and outputs. Run `python scripts/evaluate_cv.py --subset FD001` (about 25 minutes) or add `--protocol day1_holdout` for the Day 1 split. Outputs go to `artifacts/metrics/FD001/cv_*`. Predictions are Parquet when pyarrow is installed, otherwise CSV (the project venv uses CSV). Under Windows run pytest with `--basetemp artifacts/<new dir>` to avoid the temp directory permission error. Do not open the official test for protocol choices.
 
+## Benchmark card
+
+`src/aeropredict/evaluation/benchmark.py` builds the card from `cv_predictions`; `benchmark_figures.py` draws the two figures (`generate_figures.py --stage benchmark`). Run `python scripts/evaluate_cv.py --subset FD001 --card-only` to regenerate it in seconds. Ranking and selection use only true RUL ≤ `protocol.selection_max_rul` (150); never select on the 150+ band. Bootstrap resamples whole engines (`protocol.bootstrap_resamples`), and the paired interval against the best candidate decides "indistinguishable". Results are in [project state](PROJECT_STATE.md). PHM in the card is a mean per cutoff, not the fold sum. The official test remains unopened for Day 2 choices.
+
 ## Branch and PR workflow
 
 `main` is ruleset-protected: work happens on `feat/`, `fix/`, `docs/`, or `chore/` branches and enters through pull requests that only the repository owner merges. `.claude/settings.json` denies merge commands and pushes to `main`. See [AGENTS.md](../AGENTS.md).

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `aeropredict.evaluation.benchmark`: benchmark card with fold mean/std, engine-level bootstrap intervals, RUL-band errors, rank stability (first places, Kendall tau), and paired comparisons against the best candidate. Ranking uses true RUL ≤ `protocol.selection_max_rul` (150); RUL > 150 is reported separately (ADR 006 addendum).
+- `scripts/evaluate_cv.py` writes `benchmark_card.json` and `.md` after CV and accepts `--card-only`. `scripts/generate_figures.py --stage benchmark` adds two figures.
 - Enforced a PR-only agent workflow: documented it in `AGENTS.md`, added `CLAUDE.md`, and denied merge and protected-branch push commands in `.claude/settings.json`.
 
 ## 2026-12-11 · Day 2

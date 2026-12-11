@@ -54,3 +54,21 @@ Mean over 15 folds (RMSE in cycles, ± standard deviation across folds). Overall
 Findings: tree models beat Linear Regression in every ranking and agree with the official-test order, which the Day 1 single split missed. The top three RMSEs differ by less than one fold standard deviation, so they are not separable. Linear Regression's Day 1 win was a small-sample artifact. For the piecewise temporal models, XGBoost has MAE 4.6 cycles at true RUL below 25 and 13.1 at 25–50, but an error of about 53 and bias of −53 above 150, which is the cap effect. Pooled band errors are in `cv_bands.csv`. Fold results share engines across repeats, so standard deviations understate uncertainty.
 
 Limits: one subset, simulated data, and a 5–200 range that is not the test distribution. Day 1 test results remain historical.
+
+## Day 2 · Benchmark card · 2026-12-11
+
+`python scripts/evaluate_cv.py --subset FD001 --card-only` builds `artifacts/metrics/FD001/benchmark_card.{json,md}` from the saved CV predictions (no refit, official test untouched). The CV run also writes it automatically. Selection now uses only cutoffs with true RUL ≤ 150 (`protocol.selection_max_rul`, ADR 006 addendum): 1,215 of 1,500 cutoffs. The 285 cutoffs above 150 are reported as a separate band.
+
+| # | Candidate | RMSE (mean ± std over 15 folds) | 95% engine-bootstrap CI | First places | ΔRMSE vs best [CI] |
+| ---: | --- | ---: | --- | ---: | --- |
+| 1 | XGBoost temporal piecewise | 19.58 ± 1.72 | [18.40, 20.95] | 12 | — |
+| 2 | Random Forest temporal piecewise | 20.50 ± 1.84 | [19.13, 22.03] | 2 | +0.94 [+0.49, +1.39] |
+| 3 | XGBoost snapshot piecewise | 21.24 ± 1.89 | [19.68, 23.05] | 0 | +1.69 [+0.84, +2.49] |
+| 4 | Random Forest snapshot piecewise | 21.32 ± 1.93 | [19.75, 23.15] | 1 | +1.77 [+0.90, +2.58] |
+| 5 | Linear Regression temporal piecewise | 22.34 ± 1.50 | [21.19, 23.62] | 0 | +2.74 [+1.87, +3.70] |
+
+- **Did the ranking change?** The winner is the same (XGBoost temporal piecewise), but the order below it changed. Under the old all-RUL rule, XGBoost and Random Forest on snapshot features with the linear target were ranks 2–3. Now all six piecewise candidates come first and the tree models with the linear target fall to ranks 7–10 (RMSE about 29.5). The 150+ band, where 125-capped models pay a bias of about −54 cycles, no longer drives the order.
+- **Day 1 contradiction (validation picks Linear Regression, test picks XGBoost):** no longer present in CV. Linear Regression temporal piecewise ranks 5th, 2.74 cycles behind XGBoost with an interval of [1.87, 3.70]. Its Day 1 validation win was a small-sample artifact. The official test was not used to reach this.
+- **Indistinguishable from the best:** none of the 15 other candidates. Every paired engine-level interval excludes 0, but the closest, Random Forest temporal piecewise, is only 0.94 cycles behind. The intervals reflect resampling of 100 engines, not refit variance, and folds share engines across repeats, so treat the margin among the top four as small. Ranking is stable: mean Kendall tau 0.883 across 105 fold pairs, and XGBoost temporal piecewise was first in 12 of 15 folds.
+- Limits: one subset, simulated data, ≤150 threshold taken from the published test label range (max 145), and the two Dummy variants are exact duplicates across feature modes.
+
