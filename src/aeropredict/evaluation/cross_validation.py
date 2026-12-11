@@ -24,7 +24,7 @@ from aeropredict.features.engineering import EngineFeatures
 from aeropredict.models.baseline import MODEL_NAMES, make_regressor, predict_nonnegative
 
 LOGGER = logging.getLogger(__name__)
-DEEP_MODELS = ("mlp",)
+DEEP_MODELS = ("mlp", "lstm", "gru", "cnn")
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
 CANDIDATE = ["model", "feature_mode", "target"]
@@ -69,7 +69,7 @@ def protocol_folds(train: pd.DataFrame, config: TrainingConfig) -> Iterator[Fold
 
 
 def _record(
-    fold: Fold, key: dict[str, str], estimate: np.ndarray
+    fold: Fold, key: dict[str, str], estimate: np.ndarray, extra: dict[str, float] | None = None
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     """Format one candidate's cutoff predictions and its fold metrics."""
     points = fold.endpoints
@@ -91,6 +91,7 @@ def _record(
         "n_engines": points["unit_id"].nunique(),
         "n_cutoffs": len(points),
         **regression_metrics(points["rul"], estimate),
+        **(extra or {}),
     }
     return predictions, score
 
@@ -109,8 +110,10 @@ def evaluate_fold(
     points = fold.endpoints
     predictions, scores = [], []
 
-    def add(key: dict[str, str], estimate: np.ndarray) -> None:
-        frame, score = _record(fold, key, estimate)
+    def add(
+        key: dict[str, str], estimate: np.ndarray, extra: dict[str, float] | None = None
+    ) -> None:
+        frame, score = _record(fold, key, estimate, extra)
         predictions.append(frame)
         scores.append(score)
 
@@ -129,7 +132,13 @@ def evaluate_fold(
         seed = config.seed + 1000 * fold.repeat + fold.fold
         network = DeepRegressor(name, config, seed).fit(fold.fitting)
         estimate = network.predict(fold.validation, points.index)
-        add({"model": name, "feature_mode": "window", "target": "piecewise"}, estimate)
+        training = {
+            "fit_seconds": network.fit_seconds_,
+            "epochs": network.epochs_run_,
+            "best_epoch": network.best_epoch_,
+            "parameters": network.n_parameters_,
+        }
+        add({"model": name, "feature_mode": "window", "target": "piecewise"}, estimate, training)
     return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
 
 

@@ -14,7 +14,12 @@ def small_config():
     config = load_training_config()
     return dataclasses.replace(
         config,
-        deep=dataclasses.replace(config.deep, window=8, max_epochs=2, mlp_hidden=(8,)),
+        deep=dataclasses.replace(
+            config.deep,
+            window=8,
+            max_epochs=2,
+            models={**config.deep.models, "mlp": {"hidden": [8], "dropout": 0.1}},
+        ),
     )
 
 
@@ -47,7 +52,7 @@ def test_unknown_architecture_is_rejected(fleet) -> None:
     config = small_config()
     data = add_training_rul(fleet(units=4), config.rul_cap)
     with pytest.raises(ValueError, match="Unknown deep architecture"):
-        DeepRegressor("lstm", config).fit(data)
+        DeepRegressor("transformer", config).fit(data)
 
 
 def test_predictions_are_never_negative(fleet) -> None:

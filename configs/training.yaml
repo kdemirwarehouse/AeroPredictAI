@@ -39,5 +39,9 @@ deep:
   batch_size: 256
   learning_rate: 0.001
   weight_decay: 0.0001
-  mlp_hidden: [64, 32]
-  mlp_dropout: 0.1
+  # Fixed a priori, not tuned on CV results (ADR 007). Tuning is a separate Day 6 task.
+  models:
+    mlp: {hidden: [64, 32], dropout: 0.1}
+    lstm: {hidden: 64, layers: 2, dropout: 0.2}
+    gru: {hidden: 64, layers: 2, dropout: 0.2}
+    cnn: {channels: [32, 64, 64], kernel: 5, dropout: 0.2}

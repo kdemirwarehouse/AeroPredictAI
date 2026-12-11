@@ -63,6 +63,7 @@ class DeepRegressor:
         self.network_ = make_network(
             self.architecture, self.builder_.window, self.builder_.n_features, self.config
         )
+        self.n_parameters_ = sum(p.numel() for p in self.network_.parameters())
         optimiser = torch.optim.AdamW(
             self.network_.parameters(), lr=deep.learning_rate, weight_decay=deep.weight_decay
         )
@@ -97,6 +98,7 @@ class DeepRegressor:
             extra={
                 "details": {
                     "architecture": self.architecture,
+                    "parameters": self.n_parameters_,
                     "seconds": round(self.fit_seconds_, 2),
                     "epochs": self.epochs_run_,
                     "best_epoch": best_epoch,
