@@ -72,3 +72,9 @@ Limits: one subset, simulated data, and a 5–200 range that is not the test dis
 - **Indistinguishable from the best:** none of the 15 other candidates. Every paired engine-level interval excludes 0, but the closest, Random Forest temporal piecewise, is only 0.94 cycles behind. The intervals reflect resampling of 100 engines, not refit variance, and folds share engines across repeats, so treat the margin among the top four as small. Ranking is stable: mean Kendall tau 0.883 across 105 fold pairs, and XGBoost temporal piecewise was first in 12 of 15 folds.
 - Limits: one subset, simulated data, ≤150 threshold taken from the published test label range (max 145), and the two Dummy variants are exact duplicates across feature modes.
 
+## Day 2 · Windowed deep pipeline · 2026-12-11
+
+The `dl` extra, `aeropredict.deep`, and `--models`/`--quick` in `evaluate_cv.py` are in place (ADR 007). A validation MLP over 30-cycle windows ran with `--models mlp --quick` (1 repeat × 5 folds, 10 s per fold, 73 s total on CPU; 20–39 epochs per fold, best epoch 14–33) and was merged into `cv_predictions` next to the unchanged baselines. The official test was not used.
+
+On the five folds all candidates share (repeat 0), the MLP has main RMSE 17.57 ± 0.92 (CI [16.21, 18.92]) against 19.59 for XGBoost temporal piecewise, and ΔRMSE of +2.04 [+0.68, +3.38] for XGBoost. This only shows the pipeline runs end to end. It is a single repeat, untuned, and the paired interval covers engine sampling only. Run without `--quick` before drawing conclusions. In the 150+ band the MLP has bias −54 like the other 125-capped models.
+

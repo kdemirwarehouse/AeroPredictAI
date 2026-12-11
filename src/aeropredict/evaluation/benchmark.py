@@ -263,7 +263,7 @@ def render_markdown(card: dict) -> str:
         "",
         f"Main metric: RMSE on cutoffs with true RUL ≤ {limit} "
         f"({p['n_main_cutoffs']} cutoffs over {p['n_engines']} engines, "
-        f"{p['n_folds_per_repeat']} folds × {p['n_repeats']} repeats). "
+        f"{p['n_folds_per_repeat']} folds × {p['n_repeats']} repeat(s)). "
         f"{p['n_cutoffs_above_threshold']} cutoffs above {limit} are reported separately "
         "and never used for selection. Mean ± std are across folds. "
         f"Intervals are {ci} engine-level bootstrap ({p['bootstrap_resamples']} resamples) "
