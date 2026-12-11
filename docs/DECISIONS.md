@@ -53,3 +53,11 @@
 - **Rationale**. Repetition measures split variance and rank stability. Stratified RUL cutoffs cover short and long RUL and make validation comparable with the official test range. Cutoffs derive from complete training histories, not NASA labels.
 - **Trade-offs**. Cutoffs within one engine are correlated, so fold-level metrics are the independent units (15 folds, and repeats reuse engines). Uniform RUL coverage up to 200 differs from the test distribution and penalizes capped-target models for RUL above the 125 cap. Cost is about 25 minutes for FD001 on the reference workstation.
 - **Status**. Accepted. Day 1 official test results remain a historical record.
+
+### ADR 006 addendum · Selection uses true RUL ≤ 150 only
+
+- **Context**. The cutoff range reaches true RUL 200, but the maximum RUL in the NASA FD001 test labels is 145. Models trained on the 125-cycle piecewise target are structurally penalized above roughly 150, which distorted the overall ranking against linear-target models.
+- **Decision**. Ranking and selection metrics are computed only on cutoffs with true RUL ≤ `protocol.selection_max_rul` (150, in `configs/training.yaml`). The RUL > 150 band is reported separately in the benchmark card and never used for selection. Cutoff sampling is unchanged.
+- **Rationale**. The selection population should match the RUL range a deployed model faces on the official test, and the cap penalty should not decide between models.
+- **Trade-offs**. The threshold is derived from the published test label range, not from the test predictions. Candidates that handle RUL > 150 well get no credit for it in the main ranking.
+

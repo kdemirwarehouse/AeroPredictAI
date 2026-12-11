@@ -45,6 +45,8 @@ class ProtocolConfig:
     n_repeats: int = 3
     cutoffs_per_engine: int = 5
     cutoff_rul_range: tuple[int, int] = (5, 200)
+    selection_max_rul: int = 150
+    bootstrap_resamples: int = 2000
 
     def __post_init__(self) -> None:
         low, high = self.cutoff_rul_range
@@ -54,6 +56,8 @@ class ProtocolConfig:
             raise ValueError("Expected n_folds >= 2, n_repeats >= 1, and cutoffs_per_engine >= 1")
         if not 0 <= low < high:
             raise ValueError("Expected an ordered cutoff RUL range 0 <= low < high")
+        if self.selection_max_rul <= 0 or self.bootstrap_resamples < 100:
+            raise ValueError("Expected selection_max_rul > 0 and bootstrap_resamples >= 100")
 
 
 @dataclass(frozen=True)
