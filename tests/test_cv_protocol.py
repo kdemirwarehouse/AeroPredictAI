@@ -1,11 +1,19 @@
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from aeropredict.config import load_training_config
+from aeropredict.config import ProtocolConfig, load_training_config
 from aeropredict.data.ingestion import COLUMNS
 from aeropredict.data.preprocessing import add_training_rul
 from aeropredict.data.splitting import multi_cutoff_endpoints, repeated_group_folds
+from aeropredict.evaluation.cross_validation import (
+    error_by_rul_band,
+    evaluate_fold,
+    protocol_folds,
+    summarize,
+)
 from aeropredict.features.engineering import EngineFeatures
 
 
@@ -84,3 +92,36 @@ def test_fold_features_use_only_past_and_fitting_engines(fleet: pd.DataFrame) ->
     altered = validation.assign(sensor_2=1e6)
     assert EngineFeatures(config, "temporal").fit(fitting).sensors_ == generator.sensors_
     assert generator.transform(altered).shape == features.shape
+
+
+def test_protocol_folds_and_fold_scoring(fleet: pd.DataFrame) -> None:
+    config = dataclasses.replace(
+        load_training_config(),
+        random_forest={"n_estimators": 5, "max_depth": 3},
+        xgboost={"n_estimators": 5, "max_depth": 2},
+    )
+    config = dataclasses.replace(
+        config, protocol=dataclasses.replace(config.protocol, n_folds=4, n_repeats=1)
+    )
+    labelled = add_training_rul(fleet, config.rul_cap)
+    folds = list(protocol_folds(labelled, config))
+    assert len(folds) == 4
+    for fold in folds:
+        assert set(fold.fitting["unit_id"]).isdisjoint(fold.validation["unit_id"])
+        assert set(fold.endpoints["unit_id"]) <= set(fold.validation["unit_id"])
+    predictions, metrics = evaluate_fold(folds[0], config)
+    assert len(metrics) == 16
+    assert {"unit_id", "fold", "repeat", "cutoff_cycle", "true_rul", "model"} <= set(predictions)
+    assert predictions["predicted_rul"].ge(0).all()
+    assert len(summarize(metrics)) == 16 and len(error_by_rul_band(predictions)) > 0
+
+    holdout = dataclasses.replace(config.protocol, name="day1_holdout")
+    (single,) = protocol_folds(labelled, dataclasses.replace(config, protocol=holdout))
+    assert single.endpoints["unit_id"].is_unique
+
+
+def test_protocol_config_rejects_bad_values() -> None:
+    with pytest.raises(ValueError, match="Unknown protocol"):
+        ProtocolConfig(name="nope")
+    with pytest.raises(ValueError, match="n_folds"):
+        ProtocolConfig(n_folds=1)
