@@ -1,5 +1,7 @@
 # AeroPredict AI
 
+[![CI](https://github.com/kdemirwarehouse/AeroPredictAI/actions/workflows/ci.yml/badge.svg)](https://github.com/kdemirwarehouse/AeroPredictAI/actions/workflows/ci.yml)
+
 ## Project Overview
 
 AeroPredict AI is an aircraft engine prognostics research and education prototype. Day 1 delivers a reproducible remaining useful life (RUL) benchmark for simulated turbofan engines using NASA C-MAPSS.

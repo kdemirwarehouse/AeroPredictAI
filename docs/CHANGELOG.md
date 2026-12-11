@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Enforced a PR-only agent workflow: documented it in `AGENTS.md`, added `CLAUDE.md`, and denied merge and protected-branch push commands in `.claude/settings.json`.
+
 ## 2026-12-11 · Day 2
 
 - Added repeated GroupKFold (5 folds x 3 seeds) and seeded multi-cutoff validation sampling over true RUL 5–200, with a `protocol` section in `configs/training.yaml` and a selectable `day1_holdout` protocol.

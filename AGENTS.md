@@ -22,3 +22,14 @@ AeroPredict AI studies whether simulated turbofan sensor histories can predict r
 ## Definition of done
 
 Verify the requested outcome through its normal entry point, run relevant tests, record commands and limitations, and refresh the state and handoff. Update decisions and changelog when behavior changes. Report incomplete work explicitly.
+
+## Branch and PR workflow
+
+`main` is protected by a GitHub ruleset: no direct pushes, no force pushes, no deletion, and changes enter only through pull requests. The repository owner merges manually.
+
+- Start each task from an up-to-date `main` (`git checkout main && git pull`) and open a new branch: `feat/...`, `fix/...`, `docs/...`, or `chore/...` (for example `feat/day2-benchmark-card`).
+- Make small, focused commits and push the branch after every commit.
+- When the work is finished and the checks pass, open a pull request with `gh pr create`. Describe what changed, the commands you ran, and the limitations.
+- Never merge a pull request, enable auto-merge, or push directly to `main`. Only the repository owner merges.
+- `.claude/settings.json` denies merge commands and pushes to `main` as a technical guard.
+- A PR is ready only when the CI test job passes.
