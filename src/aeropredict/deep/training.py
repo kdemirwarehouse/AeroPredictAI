@@ -53,18 +53,26 @@ class DeepRegressor:
         self.config = config
         self.seed = config.seed if seed is None else seed
 
-    def fit(self, fitting: pd.DataFrame) -> "DeepRegressor":
-        """Train with AdamW and MSE, restoring the best early-stopping epoch."""
+    def fit(self, fitting: pd.DataFrame, epochs: int | None = None) -> "DeepRegressor":
+        """Train with AdamW and MSE, restoring the best early-stopping epoch.
+
+        With ``epochs`` set, train on every fitting engine for exactly that many epochs and
+        keep the last one (no early-stopping holdout), as in the final refit.
+        """
         deep = self.config.deep
         seed_everything(self.seed, deep.num_threads)
         started = time.perf_counter()
         self.builder_ = WindowBuilder(self.config).fit(fitting)
-        train_ids, stop_ids = split_early_stopping_engines(
-            fitting["unit_id"].to_numpy(), deep.early_stopping_fraction, self.seed
-        )
+        if epochs is None:
+            train_ids, stop_ids = split_early_stopping_engines(
+                fitting["unit_id"].to_numpy(), deep.early_stopping_fraction, self.seed
+            )
+            x_stop, y_stop = self._tensors(fitting, stop_ids)
+        else:
+            train_ids, stop_ids = np.unique(fitting["unit_id"].to_numpy()), np.array([], dtype=int)
+            x_stop = y_stop = None
         self.early_stopping_engines_ = stop_ids
         x_train, y_train = self._tensors(fitting, train_ids, deep.train_window_stride)
-        x_stop, y_stop = self._tensors(fitting, stop_ids)
         self.network_ = make_network(
             self.architecture, self.builder_.window, self.builder_.n_features, self.config
         )
@@ -75,7 +83,7 @@ class DeepRegressor:
         loss_fn = nn.MSELoss()
         generator = torch.Generator().manual_seed(self.seed)
         best_loss, best_state, best_epoch, history = float("inf"), None, 0, []
-        for epoch in range(1, deep.max_epochs + 1):
+        for epoch in range(1, (epochs or deep.max_epochs) + 1):
             self.network_.train()
             order = torch.randperm(len(x_train[0]), generator=generator)
             for start in range(0, len(order), deep.batch_size):
@@ -84,6 +92,9 @@ class DeepRegressor:
                 loss = loss_fn(self.network_(x_train[0][batch], x_train[1][batch]), y_train[batch])
                 loss.backward()
                 optimiser.step()
+            if x_stop is None:
+                history.append(float(loss.detach()))
+                continue
             self.network_.eval()
             with torch.no_grad():
                 stop_loss = float(loss_fn(self.network_(*x_stop), y_stop))
@@ -93,7 +104,10 @@ class DeepRegressor:
                 best_state = copy.deepcopy(self.network_.state_dict())
             elif epoch - best_epoch >= deep.patience:
                 break
-        self.network_.load_state_dict(best_state)
+        if best_state is not None:
+            self.network_.load_state_dict(best_state)
+        else:
+            best_epoch, best_loss = epochs, history[-1]
         self.network_.eval()
         self.history_, self.best_epoch_ = history, best_epoch
         self.epochs_run_ = len(history)

@@ -82,3 +82,14 @@
 - **Rationale**. These settings were chosen for speed before looking at any CV score of the sequence models and are not tuned. Halving the training windows halves an epoch's cost.
 - **Trade-offs**. Neighbouring windows overlap almost completely, so the loss of information is small but not zero. MLP results from before this change used stride 1 and are not directly comparable.
 
+## ADR 008 · Day 2 model selection
+
+- **Context**. All candidates ran under the same protocol (5 folds × 3 repeats, five cutoffs per engine, main metric RMSE at true RUL ≤ 150, 15 common folds). The official test set had not been opened since Day 1. The selection must be frozen from CV alone, before test scoring.
+- **Decision**. The rule is implemented in `aeropredict.evaluation.selection` and applied by `scripts/select_model.py`, which reads only the benchmark card and CV metrics: (a) the lowest mean CV main RMSE leads; (b) candidates whose paired engine-bootstrap RMSE difference to the leader has a 95% interval containing 0 count as equal to it, and among them the lowest mean per-cutoff PHM penalty wins; (c) PHM values within 5% of that minimum are tied and the simplest, fastest-training family wins (order: linear_regression, mlp, cnn, random_forest, xgboost, lstm, gru, declared before the outcome was known). The Dummy baseline is excluded.
+- **Outcome** (`artifacts/metrics/FD001/selection.json`). **GRU window piecewise** is selected (CV RMSE 17.33 ± 1.53, 5 first places). No candidate is equal to it by rule (b); LSTM is close, with a paired interval of [+0.003, +1.12] and a higher PHM (6.78 vs 5.27), so the choice would be the same under a rule that counted it as equal. Best CV variant per family, with the epoch count used to refit it (median of the per-fold best epochs): Linear temporal piecewise (22.34), RF temporal piecewise (20.50), XGBoost temporal piecewise (19.58), MLP window (18.43, 20 epochs), CNN window (26.10, 12 epochs), LSTM window (17.92, 28 epochs), GRU window (17.33, 26 epochs).
+- **Final training**. Each family's best variant is refit on all 100 official training engines. Deep models use the fixed epoch count above with no early-stopping holdout, three seeds (42, 43, 44), and the mean of the seeds as the test prediction. Hyperparameters are not changed.
+- **Test protocol**. The 100 official test endpoints are scored once, after this ADR is pushed. If another model scores better on the test, that is reported as an observation and the selection is not changed.
+- **Alternatives**. Selecting by PHM, selecting on the official test, and selecting by the best seed.
+- **Trade-offs**. The 5% PHM tolerance and the complexity order are judgement calls. Paired intervals reflect engine sampling, not refit variance. The fixed epoch count comes from an 85% fitting split and is applied to 100% of the engines.
+- **Status**. Accepted.
+

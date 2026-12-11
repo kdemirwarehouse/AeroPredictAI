@@ -36,6 +36,12 @@ Install with `python -m pip install -e '.[dev,dl]'` (CPU wheel: `--index-url htt
 
 `mlp`, `lstm`, `gru`, and `cnn` all have full 15-fold runs in `cv_predictions` with the speed-only settings in `deep` (`train_window_stride` 2, `num_threads` 10, batch 256; ADR 007 addenda), and the card shows 15 common folds. Hyperparameters in `deep.models` are fixed and must not be tuned on CV (Day 6 Optuna task). Rerun one model with `python scripts/evaluate_cv.py --subset FD001 --models gru` (other models' rows stay). Full-run time on the reference CPU: MLP 0.5 min, CNN 2 min, LSTM 15 min, GRU 48 min under load (about 25 when idle); per-fold fit time, epochs, best epoch, and parameters are in `cv_metrics.csv`. Next: run the official test once for the frozen candidates, as a separate task.
 
+## Day 2 closing and Day 3 starting point
+
+Day 2 is complete (see [project state](PROJECT_STATE.md), ADR 006-008). `python scripts/select_model.py` freezes the selection from the benchmark card; `python scripts/final_evaluation.py --subset FD001` refits each family's best variant on all training engines and scores the official test, and refuses to rerun without `--force`. The Day 2 test outputs are `day2_*` files in `artifacts/metrics/FD001/`; the Day 1 test table is unchanged. The selected GRU bundle is `artifacts/models/FD001/day2_selected.pt`, loaded with `aeropredict.deep.bundle.load_deep_bundle`. Do not use the official test for further model choices.
+
+Day 3 scope: PatchTST/Transformer on the same windows and protocol, conformal prediction intervals, a model trained on FD001 and tested on FD003, a zero-shot Chronos-2, TimesFM, and Moirai trial on a health index, and an investigation of why the CNN trails. Reuse `evaluate_cv.py --models` for new deep models (register them in `deep/models.py` and `DEEP_MODELS`), score them with the same card, and keep hyperparameter tuning (Optuna) as its own task. Caveat: the three deep models at the top are within one CV and one test cycle of each other.
+
 ## Branch and PR workflow
 
 `main` is ruleset-protected: work happens on `feat/`, `fix/`, `docs/`, or `chore/` branches and enters through pull requests that only the repository owner merges. `.claude/settings.json` denies merge commands and pushes to `main`. See [AGENTS.md](../AGENTS.md).

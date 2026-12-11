@@ -114,7 +114,7 @@ def _validation_run(
     )
 
 
-def _refit(
+def refit_candidates(
     train: pd.DataFrame, selected: pd.DataFrame, data: DataConfig, config: TrainingConfig
 ) -> list[BaselineBundle]:
     by_mode: dict[FeatureMode, tuple[EngineFeatures, pd.DataFrame]] = {}
@@ -168,7 +168,7 @@ def run_experiment(data: DataConfig, config: TrainingConfig) -> dict:
     family_importance = _importance(
         temporal_model, temporal_features, endpoints["rul"], config, "family"
     )
-    bundles = _refit(train, selected, data, config)
+    bundles = refit_candidates(train, selected, data, config)
 
     # The official test observations and labels are read only after ranking and refitting.
     test = load_observations(test_path)
