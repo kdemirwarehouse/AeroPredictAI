@@ -12,7 +12,8 @@ from aeropredict.config import (
     load_training_config,
 )
 from aeropredict.evaluation.benchmark import make_benchmark_card
-from aeropredict.evaluation.cross_validation import run_cv
+from aeropredict.evaluation.cross_validation import DEEP_MODELS, run_cv
+from aeropredict.models.baseline import MODEL_NAMES
 from aeropredict.utils.logger import configure_logging
 
 
@@ -27,13 +28,31 @@ def main() -> None:
     parser = dataset_parser(__doc__)
     parser.add_argument("--protocol", choices=PROTOCOLS, help="Override protocol.name in config")
     parser.add_argument(
+        "--models",
+        nargs="+",
+        choices=(*MODEL_NAMES, *DEEP_MODELS),
+        default=list(MODEL_NAMES),
+        help="Models to run (default: the baselines). Results are merged into saved tables.",
+    )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="Run a single repeat (5 folds); only for deep models",
+    )
+    parser.add_argument(
         "--card-only",
         action="store_true",
         help="Rebuild the benchmark card from saved cv_predictions without rerunning CV",
     )
     args = parser.parse_args()
+    if args.quick and set(args.models) - set(DEEP_MODELS):
+        parser.error("--quick would overwrite full baseline results; use it with deep models only")
     data = load_data_config(args.subset)
     config = load_training_config()
+    if args.quick:
+        config = dataclasses.replace(
+            config, protocol=dataclasses.replace(config.protocol, n_repeats=1)
+        )
     if args.protocol:
         config = dataclasses.replace(
             config, protocol=dataclasses.replace(config.protocol, name=args.protocol)
@@ -42,7 +61,7 @@ def main() -> None:
     if args.card_only:
         _write_card(data.metrics_dir(), config)
         return
-    results = run_cv(data, config)
+    results = run_cv(data, config, args.models)
     logging.getLogger(__name__).info(
         "Completed CV",
         extra={"details": {"subset": data.subset, "protocol": config.protocol.name}},

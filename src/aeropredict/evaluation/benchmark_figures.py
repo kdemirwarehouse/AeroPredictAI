@@ -11,7 +11,13 @@ from aeropredict.config import DataConfig
 from aeropredict.evaluation.benchmark import band_labels
 from aeropredict.evaluation.plotting import PALETTE, THEME, save_figure
 
-SHORT = {"linear_regression": "LinReg", "random_forest": "RF", "xgboost": "XGB", "dummy": "Dummy"}
+SHORT = {
+    "linear_regression": "LinReg",
+    "random_forest": "RF",
+    "xgboost": "XGB",
+    "dummy": "Dummy",
+    "mlp": "MLP",
+}
 TARGET = {"linear": "lin", "piecewise": "pw"}
 
 

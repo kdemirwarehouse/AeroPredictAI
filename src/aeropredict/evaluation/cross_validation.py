@@ -1,7 +1,7 @@
 """Score every baseline candidate across repeated grouped folds with multi-cutoff validation."""
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -24,6 +24,7 @@ from aeropredict.features.engineering import EngineFeatures
 from aeropredict.models.baseline import MODEL_NAMES, make_regressor, predict_nonnegative
 
 LOGGER = logging.getLogger(__name__)
+DEEP_MODELS = ("mlp",)
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
 CANDIDATE = ["model", "feature_mode", "target"]
@@ -67,44 +68,68 @@ def protocol_folds(train: pd.DataFrame, config: TrainingConfig) -> Iterator[Fold
         yield Fold(repeat, fold, train.loc[train["unit_id"].isin(fitting_ids)], validation, points)
 
 
-def evaluate_fold(fold: Fold, config: TrainingConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _record(
+    fold: Fold, key: dict[str, str], estimate: np.ndarray
+) -> tuple[pd.DataFrame, dict[str, object]]:
+    """Format one candidate's cutoff predictions and its fold metrics."""
+    points = fold.endpoints
+    predictions = pd.DataFrame(
+        {
+            "unit_id": points["unit_id"].to_numpy(),
+            "fold": fold.fold,
+            "repeat": fold.repeat,
+            "cutoff_cycle": points["cycle"].to_numpy(),
+            "true_rul": points["rul"].to_numpy(),
+            **key,
+            "predicted_rul": estimate,
+        }
+    )
+    score = {
+        "repeat": fold.repeat,
+        "fold": fold.fold,
+        **key,
+        "n_engines": points["unit_id"].nunique(),
+        "n_cutoffs": len(points),
+        **regression_metrics(points["rul"], estimate),
+    }
+    return predictions, score
+
+
+def evaluate_fold(
+    fold: Fold, config: TrainingConfig, models: Sequence[str] = MODEL_NAMES
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Fit sensor selection, imputation, scaling, and models on fitting engines only.
 
-    Returns long-format cutoff predictions and per-candidate metrics for the fold.
+    ``models`` may mix baseline names and deep names (see ``DEEP_MODELS``). Returns
+    long-format cutoff predictions and per-candidate metrics for the fold.
     """
+    unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS)
+    if unknown:
+        raise ValueError(f"Unknown models {sorted(unknown)}")
     points = fold.endpoints
     predictions, scores = [], []
-    for mode in MODES:
+
+    def add(key: dict[str, str], estimate: np.ndarray) -> None:
+        frame, score = _record(fold, key, estimate)
+        predictions.append(frame)
+        scores.append(score)
+
+    baselines = [name for name in MODEL_NAMES if name in models]
+    for mode in MODES if baselines else ():
         generator = EngineFeatures(config, mode).fit(fold.fitting)
         x_fit = generator.transform(fold.fitting)
         x_validation = generator.transform(fold.validation).loc[points.index]
-        for target, name in product(TARGETS, MODEL_NAMES):
+        for target, name in product(TARGETS, baselines):
             model = make_regressor(name, config).fit(x_fit, fold.fitting[f"rul_{target}"])
             estimate = predict_nonnegative(model, x_validation)
-            key = {"model": name, "feature_mode": mode, "target": target}
-            predictions.append(
-                pd.DataFrame(
-                    {
-                        "unit_id": points["unit_id"].to_numpy(),
-                        "fold": fold.fold,
-                        "repeat": fold.repeat,
-                        "cutoff_cycle": points["cycle"].to_numpy(),
-                        "true_rul": points["rul"].to_numpy(),
-                        **key,
-                        "predicted_rul": estimate,
-                    }
-                )
-            )
-            scores.append(
-                {
-                    "repeat": fold.repeat,
-                    "fold": fold.fold,
-                    **key,
-                    "n_engines": points["unit_id"].nunique(),
-                    "n_cutoffs": len(points),
-                    **regression_metrics(points["rul"], estimate),
-                }
-            )
+            add({"model": name, "feature_mode": mode, "target": target}, estimate)
+    for name in (name for name in DEEP_MODELS if name in models):
+        from aeropredict.deep.training import DeepRegressor  # needs the optional `dl` extra
+
+        seed = config.seed + 1000 * fold.repeat + fold.fold
+        network = DeepRegressor(name, config, seed).fit(fold.fitting)
+        estimate = network.predict(fold.validation, points.index)
+        add({"model": name, "feature_mode": "window", "target": "piecewise"}, estimate)
     return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
 
 
@@ -153,10 +178,22 @@ def save_table(table: pd.DataFrame, stem: Path) -> Path:
     return path
 
 
-def run_cv(data: DataConfig, config: TrainingConfig) -> dict[str, pd.DataFrame]:
-    """Evaluate all candidates under the configured protocol using official training data only.
+def merge_results(existing: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
+    """Add ``new`` rows; replace existing rows only for models that were just re-run."""
+    if existing is None or existing.empty:
+        return new
+    kept = existing.loc[~existing["model"].isin(new["model"].unique())]
+    return pd.concat([kept, new], ignore_index=True)
 
-    The official NASA test observations and terminal labels are never opened here.
+
+def run_cv(
+    data: DataConfig, config: TrainingConfig, models: Sequence[str] = MODEL_NAMES
+) -> dict[str, pd.DataFrame]:
+    """Evaluate the chosen models under the configured protocol using official training data.
+
+    Results are merged into the saved tables: only rows of the models run here are replaced,
+    so earlier baselines and other deep models stay. The official NASA test observations and
+    terminal labels are never opened here.
     """
     train_path = raw_paths(data.raw_dir, data.subset)[0]
     raw = load_observations(train_path)
@@ -164,7 +201,7 @@ def run_cv(data: DataConfig, config: TrainingConfig) -> dict[str, pd.DataFrame]:
     train = add_training_rul(raw, config.rul_cap)
     predictions, metrics = [], []
     for fold in protocol_folds(train, config):
-        fold_predictions, fold_metrics = evaluate_fold(fold, config)
+        fold_predictions, fold_metrics = evaluate_fold(fold, config, models)
         predictions.append(fold_predictions)
         metrics.append(fold_metrics)
         LOGGER.info(
@@ -175,22 +212,34 @@ def run_cv(data: DataConfig, config: TrainingConfig) -> dict[str, pd.DataFrame]:
                     "repeat": fold.repeat,
                     "fold": fold.fold,
                     "cutoffs": len(fold.endpoints),
+                    "models": list(models),
                     "best_rmse": float(fold_metrics["rmse"].min()),
                 }
             },
         )
-    predictions_table = pd.concat(predictions, ignore_index=True)
-    metrics_table = pd.concat(metrics, ignore_index=True)
+    output = data.metrics_dir()
+    output.mkdir(parents=True, exist_ok=True)
+    suffix = "" if config.protocol.name == "repeated_group_cv" else f"_{config.protocol.name}"
+    stem = output / f"cv_predictions{suffix}"
+    saved = next(
+        (p for p in (stem.with_suffix(".parquet"), stem.with_suffix(".csv")) if p.is_file()), None
+    )
+    previous = None
+    if saved is not None:
+        previous = pd.read_parquet(saved) if saved.suffix == ".parquet" else pd.read_csv(saved)
+    previous_metrics = output / f"cv_metrics{suffix}.csv"
+    predictions_table = merge_results(previous, pd.concat(predictions, ignore_index=True))
+    metrics_table = merge_results(
+        pd.read_csv(previous_metrics) if previous_metrics.is_file() else None,
+        pd.concat(metrics, ignore_index=True),
+    )
     results = {
         "predictions": predictions_table,
         "metrics": metrics_table,
         "summary": summarize(metrics_table),
         "bands": error_by_rul_band(predictions_table),
     }
-    output = data.metrics_dir()
-    output.mkdir(parents=True, exist_ok=True)
-    suffix = "" if config.protocol.name == "repeated_group_cv" else f"_{config.protocol.name}"
-    save_table(predictions_table, output / f"cv_predictions{suffix}")
+    save_table(predictions_table, stem)
     for name in ("metrics", "summary", "bands"):
         results[name].to_csv(output / f"cv_{name}{suffix}.csv", index=False)
     return results
