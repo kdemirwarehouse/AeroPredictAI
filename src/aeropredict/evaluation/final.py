@@ -86,10 +86,12 @@ def run_final(data: DataConfig, config: TrainingConfig, force: bool = False) -> 
     # The official test files are opened only now, after every model is fitted.
     test = load_observations(test_path)
     validate_observations(test, SUBSETS[data.subset][1])
-    endpoints = attach_terminal_labels(
-        terminal_observations(test), load_terminal_labels(label_path)
-    )
-    last = endpoints.index
+    terminal = terminal_observations(test)
+    endpoints = attach_terminal_labels(terminal, load_terminal_labels(label_path))
+    # attach_terminal_labels resets the index, so take row labels from the test frame itself.
+    last = terminal.index
+    if not np.array_equal(test.loc[last, "unit_id"].to_numpy(), endpoints["unit_id"].to_numpy()):
+        raise AssertionError("Test endpoint rows are not aligned with the official labels")
     truth = endpoints["rul"].to_numpy(dtype=float)
     limit = selection["selection_max_rul"]
 
