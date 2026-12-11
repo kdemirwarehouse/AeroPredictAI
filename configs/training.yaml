@@ -26,3 +26,6 @@ protocol:
   n_repeats: 3
   cutoffs_per_engine: 5
   cutoff_rul_range: [5, 200]
+  # Ranking and selection use only cutoffs with true RUL <= selection_max_rul (ADR 006).
+  selection_max_rul: 150
+  bootstrap_resamples: 2000
