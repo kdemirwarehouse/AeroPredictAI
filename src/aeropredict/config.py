@@ -2,7 +2,7 @@
 
 import argparse
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -33,6 +33,29 @@ class DataConfig:
         return self.artifacts_dir / "models" / self.subset
 
 
+PROTOCOLS = ("repeated_group_cv", "day1_holdout")
+
+
+@dataclass(frozen=True)
+class ProtocolConfig:
+    """Evaluation protocol: repeated grouped CV with several cutoffs per validation engine."""
+
+    name: str = "repeated_group_cv"
+    n_folds: int = 5
+    n_repeats: int = 3
+    cutoffs_per_engine: int = 5
+    cutoff_rul_range: tuple[int, int] = (5, 200)
+
+    def __post_init__(self) -> None:
+        low, high = self.cutoff_rul_range
+        if self.name not in PROTOCOLS:
+            raise ValueError(f"Unknown protocol {self.name!r}; expected one of {PROTOCOLS}")
+        if self.n_folds < 2 or self.n_repeats < 1 or self.cutoffs_per_engine < 1:
+            raise ValueError("Expected n_folds >= 2, n_repeats >= 1, and cutoffs_per_engine >= 1")
+        if not 0 <= low < high:
+            raise ValueError("Expected an ordered cutoff RUL range 0 <= low < high")
+
+
 @dataclass(frozen=True)
 class TrainingConfig:
     """Settings governing the baseline and preprocessing protocol."""
@@ -48,6 +71,7 @@ class TrainingConfig:
     permutation_repeats: int
     random_forest: dict[str, int | float]
     xgboost: dict[str, int | float]
+    protocol: ProtocolConfig = field(default_factory=ProtocolConfig)
 
     def __post_init__(self) -> None:
         low, high = self.validation_cutoff_fractions
@@ -91,7 +115,10 @@ def load_training_config() -> TrainingConfig:
     )
     for key in ("validation_cutoff_fractions", "lags", "rolling_windows"):
         values[key] = tuple(values[key])
-    return TrainingConfig(**values)
+    protocol = values.pop("protocol", {})
+    if "cutoff_rul_range" in protocol:
+        protocol["cutoff_rul_range"] = tuple(protocol["cutoff_rul_range"])
+    return TrainingConfig(**values, protocol=ProtocolConfig(**protocol))
 
 
 def dataset_parser(description: str) -> argparse.ArgumentParser:

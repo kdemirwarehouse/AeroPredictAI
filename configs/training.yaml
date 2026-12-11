@@ -18,3 +18,11 @@ xgboost:
   learning_rate: 0.05
   subsample: 0.85
   colsample_bytree: 0.85
+# Evaluation protocol. "day1_holdout" reproduces the single GroupShuffleSplit with one
+# cutoff per engine at validation_fraction / validation_cutoff_fractions above.
+protocol:
+  name: repeated_group_cv
+  n_folds: 5
+  n_repeats: 3
+  cutoffs_per_engine: 5
+  cutoff_rul_range: [5, 200]
