@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11 · Day 2
+
+- Added repeated GroupKFold (5 folds x 3 seeds) and seeded multi-cutoff validation sampling over true RUL 5–200, with a `protocol` section in `configs/training.yaml` and a selectable `day1_holdout` protocol.
+- Added `aeropredict.evaluation.cross_validation`, `scripts/evaluate_cv.py`, and cutoff-level predictions, fold metrics, summaries, and RUL-band errors under `artifacts/metrics/FD001/`.
+- Added tests for engine disjointness, once-per-repeat validation, cutoff range, and causal features. Recorded ADR 006. The official test set was not used.
+
 ## 2026-12-10 · Day 1
 
 - Established package metadata, dependency groups, ignore rules, code license, and agent collaboration workflow.

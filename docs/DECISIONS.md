@@ -44,3 +44,12 @@
 - **Rationale**. The endpoint RMSE comparison is interpretable in cycles and the secondary score exposes asymmetric risk. The trained estimator and preprocessing remain coupled.
 - **Trade-offs**. Optimizing RMSE does not guarantee the lowest PHM cost. Joblib bundles depend on the recorded versions and should come from trusted runs.
 - **Status**. Accepted.
+
+## ADR 006 · Repeated grouped CV with multi-cutoff validation
+
+- **Context**. Day 1 validation used one GroupShuffleSplit (20 engines) and one cutoff per engine at 35–75% of life. Validation truth spanned 44–150 cycles and omitted short RUL. Linear Regression won validation, while XGBoost won the official test, so the selection was unreliable.
+- **Decision**. Evaluate with 5-fold shuffled GroupKFold repeated over 3 seeds (`seed + repeat`) on the official training engines, so each engine validates once per repeat and never shares a fold with its fitting engines. In each validation engine, draw K=5 seeded cutoffs, one per equal stratum of the admissible cycles whose true RUL (`lifetime - cycle`) lies in [5, 200]. The random stream depends on `(seed, repeat, unit_id)` only. Fit sensor selection, imputation, and scaling per fold on fitting engines only, reusing `EngineFeatures` and `make_regressor`. Settings live under `protocol` in `configs/training.yaml`. The Day 1 protocol stays selectable as `day1_holdout` (`--protocol day1_holdout`). Never open the official test files or `RUL_FD001.txt` during this evaluation.
+- **Alternatives**. More GroupShuffleSplit repeats, scoring every validation cycle, and fractional cutoffs of lifetime.
+- **Rationale**. Repetition measures split variance and rank stability. Stratified RUL cutoffs cover short and long RUL and make validation comparable with the official test range. Cutoffs derive from complete training histories, not NASA labels.
+- **Trade-offs**. Cutoffs within one engine are correlated, so fold-level metrics are the independent units (15 folds, and repeats reuse engines). Uniform RUL coverage up to 200 differs from the test distribution and penalizes capped-target models for RUL above the 125 cap. Cost is about 25 minutes for FD001 on the reference workstation.
+- **Status**. Accepted. Day 1 official test results remain a historical record.
