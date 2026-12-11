@@ -78,3 +78,28 @@ The `dl` extra, `aeropredict.deep`, and `--models`/`--quick` in `evaluate_cv.py`
 
 On the five folds all candidates share (repeat 0), the MLP has main RMSE 17.57 ± 0.92 (CI [16.21, 18.92]) against 19.59 for XGBoost temporal piecewise, and ΔRMSE of +2.04 [+0.68, +3.38] for XGBoost. This only shows the pipeline runs end to end. It is a single repeat, untuned, and the paired interval covers engine sampling only. Run without `--quick` before drawing conclusions. In the 150+ band the MLP has bias −54 like the other 125-capped models.
 
+## Day 2 · Sequence models · 2026-12-11
+
+LSTM, GRU, and CNN have fixed, untuned hyperparameters (ADR 007 addenda). All four deep models ran with the full protocol (5 folds × 3 repeats, 15 folds, same cutoffs as the baselines) and speed-only settings (`train_window_stride` 2, 10 threads, batch 256) chosen before seeing scores. The official test was not used. The benchmark card shows 15 common folds again.
+
+| Model | Parameters | Total fit time (15 folds) | Mean per fold | Epochs / best epoch (mean) |
+| --- | ---: | ---: | ---: | ---: |
+| MLP | 30,977 | 18 s | 1.2 s | 26.5 / 20.9 |
+| CNN | 33,665 | 116 s | 7.7 s | 20.5 / 14.5 |
+| LSTM | 54,081 | 902 s | 60 s | 32.5 / 27.2 |
+| GRU | 40,577 | 2,848 s | 190 s | 30.7 / 24.8 |
+
+GRU took about 48 minutes against a 24-minute projection from its quick run; fold times vary by 2–4× with machine load, so treat timings as rough. Training itself measured about 3.5 s per epoch for LSTM when the machine was idle.
+
+| # | Candidate | Main RMSE (± std) | 95% CI | First places | ΔRMSE vs best [CI] |
+| ---: | --- | ---: | --- | ---: | --- |
+| 1 | GRU window piecewise | 17.33 ± 1.53 | [16.59, 18.19] | 5 | — |
+| 2 | LSTM window piecewise | 17.92 ± 1.10 | [16.98, 18.97] | 6 | +0.55 [0.00, +1.12] |
+| 3 | MLP window piecewise | 18.43 ± 1.61 | [17.63, 19.36] | 3 | +1.08 [+0.49, +1.69] |
+| 4 | XGBoost temporal piecewise | 19.58 ± 1.72 | [18.40, 20.95] | 1 | +2.26 [+1.27, +3.21] |
+| 5 | Random Forest temporal piecewise | 20.50 ± 1.84 | [19.13, 22.03] | 0 | +3.20 [+2.10, +4.29] |
+
+- **Where the deep models stand.** GRU, LSTM, and MLP are the top three, ahead of the best tree model (XGBoost temporal piecewise) by 2.26, 1.66, and 1.15 cycles. GRU has the best mean RMSE and mean rank (1.87), but LSTM wins more folds (6 vs 5) and the GRU–LSTM interval only just excludes 0 (the lower bound is about 0), so GRU and LSTM should be treated as essentially tied. Mean Kendall tau across folds is 0.873. CNN is 10th at 26.10, below the Random Forest and Linear Regression piecewise models.
+- **Short RUL bands.** Yes, the recurrent models beat the trees there. 0–30: LSTM 5.4, GRU 5.5, MLP 5.5 versus XGBoost 8.3. 30–80: GRU 17.2, LSTM 17.6, MLP 17.9 versus XGBoost 21.3. In 80–150 the gap is small (GRU 20.1, LSTM 20.8, XGBoost 21.3). The MLP is as good as the recurrent models in the two short bands, so those gains do not need recurrence. In the 150+ band all 125-capped models are still biased by about −54.
+- **MLP quick result not preserved as such.** The earlier MLP numbers (17.57 on repeat 0, 16.92 over 15 folds, first in all 15) used stride 1. With the speed settings it scores 18.43 over 15 folds and is third, so about 1.5 cycles of that earlier advantage was the extra training windows or run-to-run differences; the pre-change 16.92 is not comparable. It still beats the best tree model, by 1.15 cycles.
+- **Caveats.** Hyperparameters are untuned for every model, including the trees. The paired intervals reflect engine sampling, not refit variance, and each model ran with one seed per fold. CNN's poor result may reflect its fixed design rather than the architecture class.

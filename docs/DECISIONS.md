@@ -70,3 +70,15 @@
 - **Trade-offs**. Early stopping uses fewer engines for fitting. A small MLP is a pipeline check, not a tuned model. Quick-mode MLP results cover one repeat, which narrows the common-fold card to five folds. Determinism is requested for CPU; GPU kernels may still differ.
 - **Status**. Accepted. LSTM, GRU, and CNN follow.
 
+### ADR 007 addendum · Sequence models and fixed hyperparameters
+
+- **Decision**. `deep/models.py` adds an LSTM and a GRU (2 layers, hidden 64, dropout 0.2) and a 1D-CNN (three Conv1d blocks of 32/64/64 channels, kernel 5, ReLU, BatchNorm, masked global average pooling). The recurrent models shift each left-padded window to its first real step and pack it by true length, so the head reads the last real step and padded values cannot affect the output. The CNN multiplies inputs and every block output by the mask. Per-model settings live under `deep.models` in `configs/training.yaml` and parameter counts are logged (MLP 31.0k, CNN 33.7k, GRU 40,577, LSTM 54.1k).
+- **No tuning on CV results**. These values were fixed before any CV run and must not be adjusted by looking at CV scores. Tuning is a separate Day 6 task with Optuna.
+- **Compute rule**. A model whose projected full run (3 repeats × 5 folds) exceeds 30 minutes on the reference workstation is not run without approval.
+
+### ADR 007 addendum · Speed-only training settings
+
+- **Decision**. All deep models (MLP, LSTM, GRU, CNN) share `train_window_stride: 2` (training windows from every second cycle of each engine; validation cutoffs and early-stopping windows are unchanged), `batch_size: 256`, and `num_threads: 10` (the reference CPU's physical cores). Windows are pre-built tensors batched by hand, so no DataLoader or worker processes are involved (equivalent to `num_workers=0`, safe on Windows). `max_epochs` and `patience` are unchanged.
+- **Rationale**. These settings were chosen for speed before looking at any CV score of the sequence models and are not tuned. Halving the training windows halves an epoch's cost.
+- **Trade-offs**. Neighbouring windows overlap almost completely, so the loss of information is small but not zero. MLP results from before this change used stride 1 and are not directly comparable.
+

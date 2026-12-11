@@ -69,20 +69,31 @@ class DeepConfig:
     max_epochs: int = 40
     patience: int = 6
     batch_size: int = 256
+    train_window_stride: int = 1
+    num_threads: int = 0
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
-    mlp_hidden: tuple[int, ...] = (64, 32)
-    mlp_dropout: float = 0.1
+    models: dict[str, dict[str, object]] = field(
+        default_factory=lambda: {
+            "mlp": {"hidden": [64, 32], "dropout": 0.1},
+            "lstm": {"hidden": 64, "layers": 2, "dropout": 0.2},
+            "gru": {"hidden": 64, "layers": 2, "dropout": 0.2},
+            "cnn": {"channels": [32, 64, 64], "kernel": 5, "dropout": 0.2},
+        }
+    )
 
     def __post_init__(self) -> None:
         if min(self.window, self.max_epochs, self.patience, self.batch_size) < 1:
             raise ValueError("Window, epochs, patience, and batch size must be positive")
+        if self.train_window_stride < 1 or self.num_threads < 0:
+            raise ValueError("train_window_stride must be >= 1 and num_threads >= 0 (0 = default)")
         if not 0 < self.early_stopping_fraction < 1:
             raise ValueError("early_stopping_fraction must be in (0, 1)")
-        if self.learning_rate <= 0 or self.weight_decay < 0 or not 0 <= self.mlp_dropout < 1:
-            raise ValueError("Invalid learning rate, weight decay, or dropout")
-        if not self.mlp_hidden or min(self.mlp_hidden) < 1:
-            raise ValueError("mlp_hidden needs positive layer widths")
+        if self.learning_rate <= 0 or self.weight_decay < 0:
+            raise ValueError("Invalid learning rate or weight decay")
+        for name, params in self.models.items():
+            if not 0 <= float(params.get("dropout", 0.0)) < 1:
+                raise ValueError(f"Dropout for {name!r} must be in [0, 1)")
 
 
 @dataclass(frozen=True)
@@ -149,8 +160,6 @@ def load_training_config() -> TrainingConfig:
     if "cutoff_rul_range" in protocol:
         protocol["cutoff_rul_range"] = tuple(protocol["cutoff_rul_range"])
     deep = values.pop("deep", {})
-    if "mlp_hidden" in deep:
-        deep["mlp_hidden"] = tuple(deep["mlp_hidden"])
     return TrainingConfig(**values, protocol=ProtocolConfig(**protocol), deep=DeepConfig(**deep))
 
 

@@ -32,6 +32,10 @@ Day 1 built and published a local FD001 benchmark. NASA Open Data supplied the v
 
 Install with `python -m pip install -e '.[dev,dl]'` (CPU wheel: `--index-url https://download.pytorch.org/whl/cpu`). `src/aeropredict/deep/windows.py` (NumPy only) builds causal windows and the early-stopping engine split; `training.py` has `seed_everything` and `DeepRegressor` (`fit(fitting_frame)`, `predict(validation_frame, rows)`); `models.py` registers architectures (only `mlp` so far; add LSTM/GRU/CNN there and to `DEEP_MODELS` in `cross_validation.py`). Run `python scripts/evaluate_cv.py --subset FD001 --models mlp --quick` (one repeat, about 75 s on CPU) or drop `--quick` for 3 repeats. New model rows are merged into `cv_predictions`; other models' rows stay. Tests that need torch skip without it. See ADR 007.
 
+## Sequence models
+
+`mlp`, `lstm`, `gru`, and `cnn` all have full 15-fold runs in `cv_predictions` with the speed-only settings in `deep` (`train_window_stride` 2, `num_threads` 10, batch 256; ADR 007 addenda), and the card shows 15 common folds. Hyperparameters in `deep.models` are fixed and must not be tuned on CV (Day 6 Optuna task). Rerun one model with `python scripts/evaluate_cv.py --subset FD001 --models gru` (other models' rows stay). Full-run time on the reference CPU: MLP 0.5 min, CNN 2 min, LSTM 15 min, GRU 48 min under load (about 25 when idle); per-fold fit time, epochs, best epoch, and parameters are in `cv_metrics.csv`. Next: run the official test once for the frozen candidates, as a separate task.
+
 ## Branch and PR workflow
 
 `main` is ruleset-protected: work happens on `feat/`, `fix/`, `docs/`, or `chore/` branches and enters through pull requests that only the repository owner merges. `.claude/settings.json` denies merge commands and pushes to `main`. See [AGENTS.md](../AGENTS.md).

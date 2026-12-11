@@ -34,7 +34,12 @@ def test_deep_model_rows_use_the_cv_prediction_format(fleet) -> None:
     config = load_training_config()
     config = dataclasses.replace(
         config,
-        deep=dataclasses.replace(config.deep, window=8, max_epochs=2, mlp_hidden=(8,)),
+        deep=dataclasses.replace(
+            config.deep,
+            window=8,
+            max_epochs=2,
+            models={**config.deep.models, "mlp": {"hidden": [8], "dropout": 0.1}},
+        ),
         protocol=dataclasses.replace(config.protocol, n_folds=4, n_repeats=1),
     )
     folds = list(protocol_folds(add_training_rul(fleet(units=20), config.rul_cap), config))
@@ -45,4 +50,4 @@ def test_deep_model_rows_use_the_cv_prediction_format(fleet) -> None:
         predictions
     )
     with pytest.raises(ValueError, match="Unknown models"):
-        evaluate_fold(folds[0], config, models=("lstm",))
+        evaluate_fold(folds[0], config, models=("transformer",))

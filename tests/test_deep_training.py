@@ -8,13 +8,19 @@ pytest.importorskip("torch")
 from aeropredict.config import load_training_config  # noqa: E402
 from aeropredict.data.preprocessing import add_training_rul  # noqa: E402
 from aeropredict.deep.training import DeepRegressor  # noqa: E402
+from aeropredict.deep.windows import WindowBuilder  # noqa: E402
 
 
 def small_config():
     config = load_training_config()
     return dataclasses.replace(
         config,
-        deep=dataclasses.replace(config.deep, window=8, max_epochs=2, mlp_hidden=(8,)),
+        deep=dataclasses.replace(
+            config.deep,
+            window=8,
+            max_epochs=2,
+            models={**config.deep.models, "mlp": {"hidden": [8], "dropout": 0.1}},
+        ),
     )
 
 
@@ -47,7 +53,7 @@ def test_unknown_architecture_is_rejected(fleet) -> None:
     config = small_config()
     data = add_training_rul(fleet(units=4), config.rul_cap)
     with pytest.raises(ValueError, match="Unknown deep architecture"):
-        DeepRegressor("lstm", config).fit(data)
+        DeepRegressor("transformer", config).fit(data)
 
 
 def test_predictions_are_never_negative(fleet) -> None:
@@ -56,3 +62,16 @@ def test_predictions_are_never_negative(fleet) -> None:
     model = DeepRegressor("mlp", config, seed=2).fit(data)
     model.network_.layers[-1].bias.data.fill_(-50.0)
     assert (model.predict(data) == 0).all()
+
+
+def test_train_window_stride_thins_windows_without_changing_them(fleet) -> None:
+    config = small_config()
+    data = add_training_rul(fleet(units=6), config.rul_cap)
+    model = DeepRegressor("mlp", config, seed=1)
+    model.builder_ = WindowBuilder(config).fit(data)
+    engines = data["unit_id"].unique()
+    (full, _), _ = model._tensors(data, engines, 1)
+    (thin, _), target = model._tensors(data, engines, 2)
+    keep = ((data["cycle"] - 1) % 2 == 0).to_numpy()
+    assert len(thin) == keep.sum() == len(target)
+    np.testing.assert_array_equal(thin.numpy(), full.numpy()[keep])
