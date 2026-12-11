@@ -28,6 +28,10 @@ Day 1 built and published a local FD001 benchmark. NASA Open Data supplied the v
 
 `src/aeropredict/evaluation/benchmark.py` builds the card from `cv_predictions`; `benchmark_figures.py` draws the two figures (`generate_figures.py --stage benchmark`). Run `python scripts/evaluate_cv.py --subset FD001 --card-only` to regenerate it in seconds. Ranking and selection use only true RUL ≤ `protocol.selection_max_rul` (150); never select on the 150+ band. Bootstrap resamples whole engines (`protocol.bootstrap_resamples`), and the paired interval against the best candidate decides "indistinguishable". Results are in [project state](PROJECT_STATE.md). PHM in the card is a mean per cutoff, not the fold sum. The official test remains unopened for Day 2 choices.
 
+## Deep pipeline
+
+Install with `python -m pip install -e '.[dev,dl]'` (CPU wheel: `--index-url https://download.pytorch.org/whl/cpu`). `src/aeropredict/deep/windows.py` (NumPy only) builds causal windows and the early-stopping engine split; `training.py` has `seed_everything` and `DeepRegressor` (`fit(fitting_frame)`, `predict(validation_frame, rows)`); `models.py` registers architectures (only `mlp` so far; add LSTM/GRU/CNN there and to `DEEP_MODELS` in `cross_validation.py`). Run `python scripts/evaluate_cv.py --subset FD001 --models mlp --quick` (one repeat, about 75 s on CPU) or drop `--quick` for 3 repeats. New model rows are merged into `cv_predictions`; other models' rows stay. Tests that need torch skip without it. See ADR 007.
+
 ## Branch and PR workflow
 
 `main` is ruleset-protected: work happens on `feat/`, `fix/`, `docs/`, or `chore/` branches and enters through pull requests that only the repository owner merges. `.claude/settings.json` denies merge commands and pushes to `main`. See [AGENTS.md](../AGENTS.md).

@@ -29,3 +29,15 @@ protocol:
   # Ranking and selection use only cutoffs with true RUL <= selection_max_rul (ADR 006).
   selection_max_rul: 150
   bootstrap_resamples: 2000
+# Deep models (optional `dl` extra). Small CPU-friendly defaults; early stopping uses a
+# held-out share of the fitting engines and never the fold's validation engines.
+deep:
+  window: 30
+  early_stopping_fraction: 0.15
+  max_epochs: 40
+  patience: 6
+  batch_size: 256
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  mlp_hidden: [64, 32]
+  mlp_dropout: 0.1

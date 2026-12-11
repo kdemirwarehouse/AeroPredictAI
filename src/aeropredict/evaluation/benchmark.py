@@ -39,6 +39,22 @@ def assign_band(true_rul: pd.Series | np.ndarray, selection_max_rul: int) -> np.
     return np.asarray(band_labels(selection_max_rul))[index]
 
 
+def restrict_to_common_folds(predictions: pd.DataFrame) -> tuple[pd.DataFrame, int, int]:
+    """Keep only the (repeat, fold) pairs scored for every candidate.
+
+    A candidate run in ``--quick`` mode covers fewer folds than the others, and comparing
+    means over different folds would be unfair. Cutoffs depend only on (seed, repeat,
+    engine), so candidates share them within a common fold. Returns the restricted table,
+    the number of folds kept, and the number of distinct folds in the input.
+    """
+    fold_id = predictions["repeat"] * 100_000 + predictions["fold"]
+    per_candidate = fold_id.groupby([predictions[c] for c in CANDIDATE]).agg(set)
+    common = set.intersection(*per_candidate)
+    if not common:
+        raise ValueError("Candidates share no common folds")
+    return predictions.loc[fold_id.isin(common)], len(common), fold_id.nunique()
+
+
 def select_main(predictions: pd.DataFrame, selection_max_rul: int) -> pd.DataFrame:
     """Keep only cutoffs that count towards ranking and selection (true RUL <= threshold)."""
     return predictions.loc[predictions["true_rul"] <= selection_max_rul]
@@ -164,6 +180,7 @@ def band_errors(predictions: pd.DataFrame, selection_max_rul: int) -> pd.DataFra
 def build_benchmark_card(predictions: pd.DataFrame, protocol: ProtocolConfig, seed: int) -> dict:
     """Compute ranking, uncertainty, RUL-band errors, stability, and paired comparisons."""
     limit = protocol.selection_max_rul
+    predictions, folds_used, folds_available = restrict_to_common_folds(predictions)
     main = select_main(predictions, limit)
     if main.empty:
         raise ValueError(f"No cutoffs with true RUL <= {limit}")
@@ -207,8 +224,10 @@ def build_benchmark_card(predictions: pd.DataFrame, protocol: ProtocolConfig, se
         "protocol": {
             "selection_max_rul": limit,
             "cutoff_rul_range": list(protocol.cutoff_rul_range),
-            "n_repeats": protocol.n_repeats,
-            "n_folds_per_repeat": protocol.n_folds,
+            "n_repeats": int(predictions["repeat"].nunique()),
+            "n_folds_per_repeat": int(predictions.groupby("repeat")["fold"].nunique().max()),
+            "folds_used": folds_used,
+            "folds_available": folds_available,
             "bootstrap_resamples": protocol.bootstrap_resamples,
             "ci_level": CI_LEVEL,
             "seed": seed,
@@ -244,11 +263,21 @@ def render_markdown(card: dict) -> str:
         "",
         f"Main metric: RMSE on cutoffs with true RUL ≤ {limit} "
         f"({p['n_main_cutoffs']} cutoffs over {p['n_engines']} engines, "
-        f"{p['n_folds_per_repeat']} folds × {p['n_repeats']} repeats). "
+        f"{p['n_folds_per_repeat']} folds × {p['n_repeats']} repeat(s)). "
         f"{p['n_cutoffs_above_threshold']} cutoffs above {limit} are reported separately "
         "and never used for selection. Mean ± std are across folds. "
         f"Intervals are {ci} engine-level bootstrap ({p['bootstrap_resamples']} resamples) "
         "of the pooled metric. PHM is the mean penalty per cutoff.",
+        *(
+            [
+                "",
+                f"> Only {p['folds_used']} of {p['folds_available']} folds are scored for every "
+                "candidate (some models ran in quick mode), so all candidates are compared on "
+                "those common folds.",
+            ]
+            if p["folds_used"] < p["folds_available"]
+            else []
+        ),
         "",
         "## Main ranking",
         "",

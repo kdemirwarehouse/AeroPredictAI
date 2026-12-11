@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the optional `dl` extra and `aeropredict.deep`: causal sliding windows with edge padding and masks (`windows.py`), a seeded AdamW/MSE trainer with early stopping on held-out fitting engines (`training.py`), and a validation MLP (`models.py`). Settings live in the new `deep` section of `configs/training.yaml`. Recorded ADR 007.
+- `scripts/evaluate_cv.py` gained `--models` and `--quick`, and merges new predictions into the saved CV tables instead of overwriting them. The benchmark card compares candidates on their common folds when coverage differs.
 - Added `aeropredict.evaluation.benchmark`: benchmark card with fold mean/std, engine-level bootstrap intervals, RUL-band errors, rank stability (first places, Kendall tau), and paired comparisons against the best candidate. Ranking uses true RUL ≤ `protocol.selection_max_rul` (150); RUL > 150 is reported separately (ADR 006 addendum).
 - `scripts/evaluate_cv.py` writes `benchmark_card.json` and `.md` after CV and accepts `--card-only`. `scripts/generate_figures.py --stage benchmark` adds two figures.
 - Enforced a PR-only agent workflow: documented it in `AGENTS.md`, added `CLAUDE.md`, and denied merge and protected-branch push commands in `.claude/settings.json`.
