@@ -20,6 +20,10 @@ Day 1 built and published a local FD001 benchmark. NASA Open Data supplied the v
 - Ran Ruff lint and format checks and seven pytest tests. In the Windows managed shell, pytest's default temporary directory could not be traversed. Use `python -m pytest -q --basetemp (Join-Path artifacts ([guid]::NewGuid().ToString())) -p no:cacheprovider` from PowerShell if needed. The initial test attempt also overlapped editable installation and had to be rerun after pip finished.
 - scikit-learn 1.10 requires estimator tags for `check_is_fitted`. `EngineFeatures` inherits `BaseEstimator` and the final compatibility test passed. The local notebook kernel used a selector-thread fallback under Windows and completed execution.
 
+## Day 2 addendum
+
+`src/aeropredict/data/splitting.py` has `repeated_group_folds` and `multi_cutoff_endpoints`. `src/aeropredict/evaluation/cross_validation.py` owns fold scoring and outputs. Run `python scripts/evaluate_cv.py --subset FD001` (about 25 minutes) or add `--protocol day1_holdout` for the Day 1 split. Outputs go to `artifacts/metrics/FD001/cv_*`. Predictions are Parquet when pyarrow is installed, otherwise CSV (the project venv uses CSV). Under Windows run pytest with `--basetemp artifacts/<new dir>` to avoid the temp directory permission error. Do not open the official test for protocol choices.
+
 ## Continuity
 
 The raw archive documentation reverses FD004 engine counts and misnumbers the last sensor. Actual files have 249 training engines, 248 test engines, and 21 sensor channels in 26 total fields. Keep source bytes, terminal label ordering, and training/test ID namespaces intact. When loading the temporal bundle, supply the observed prefix rather than the endpoint alone. Variance filtering was fitted on the 80 fitting engines for selection and refitted on the full official training set when producing the final bundle.

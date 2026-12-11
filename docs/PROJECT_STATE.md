@@ -35,4 +35,22 @@ Entries are RMSE in cycles on the same 20 validation endpoints. The piecewise ta
 
 ## Open questions and next priorities
 
-Day 2 has no implementation in progress. Measure how rankings shift across grouped splits and cutoff policies. Evaluate error distributions by RUL range and compare operational normalization for FD002/FD004 inside training folds. Preserve the Day 1 official test comparison as a fixed historical benchmark. [Roadmap](ROADMAP.md).
+Day 2 protocol is implemented (see below). Next: paired comparisons of candidates across folds, cutoff-policy sensitivity, and FD002–FD004. Evaluate error distributions by RUL range and compare operational normalization for FD002/FD004 inside training folds. Preserve the Day 1 official test comparison as a fixed historical benchmark. [Roadmap](ROADMAP.md).
+
+## Day 2 · Robust evaluation protocol · 2026-12-11
+
+`python scripts/evaluate_cv.py --subset FD001` runs 5-fold × 3-repeat GroupKFold over the 100 FD001 training engines with five seeded cutoffs per validation engine (true RUL 5–200, 100 cutoffs per fold, 24,000 candidate-level predictions). The official test and `RUL_FD001.txt` were not used. Decisions: [ADR 006](DECISIONS.md).
+
+Mean over 15 folds (RMSE in cycles, ± standard deviation across folds). Overall ranking uses all RUL up to 200, so models trained on the 125-cap target pay a bias for RUL above 125.
+
+| Candidate | RMSE | MAE | Mean rank |
+| --- | ---: | ---: | ---: |
+| XGBoost temporal piecewise | 30.08 ± 2.11 | 22.49 | 3.8 |
+| XGBoost snapshot linear | 30.40 ± 2.67 | 23.31 | 4.2 |
+| Random Forest snapshot linear | 30.57 ± 2.80 | 23.21 | 4.9 |
+| Linear Regression temporal piecewise | 32.51 ± 2.02 | 25.38 | 8.6 |
+| Dummy | 54.17–55.15 | 46.1–47.2 | 13.9–15.1 |
+
+Findings: tree models beat Linear Regression in every ranking and agree with the official-test order, which the Day 1 single split missed. The top three RMSEs differ by less than one fold standard deviation, so they are not separable. Linear Regression's Day 1 win was a small-sample artifact. For the piecewise temporal models, XGBoost has MAE 4.6 cycles at true RUL below 25 and 13.1 at 25–50, but an error of about 53 and bias of −53 above 150, which is the cap effect. Pooled band errors are in `cv_bands.csv`. Fold results share engines across repeats, so standard deviations understate uncertainty.
+
+Limits: one subset, simulated data, and a 5–200 range that is not the test distribution. Day 1 test results remain historical.
