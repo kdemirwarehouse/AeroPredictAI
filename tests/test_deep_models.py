@@ -15,7 +15,8 @@ from aeropredict.deep.models import (  # noqa: E402
 from aeropredict.deep.training import DeepRegressor  # noqa: E402
 
 WINDOW, FEATURES, BATCH = 10, 5, 7
-MASKED = ("lstm", "gru", "cnn", "cnn_v2")
+MASKED = ("lstm", "gru", "cnn", "cnn_v2", "transformer", "patchtst")
+TRANSFORMERS = ("transformer", "patchtst")
 CONVOLUTIONAL = ("cnn", "cnn_v2")
 
 
@@ -147,3 +148,44 @@ def test_cnn_v2_output_does_not_depend_on_other_samples_padding_values() -> None
     torch.manual_seed(2)
     second = network(altered, mask)
     torch.testing.assert_close(first, second, rtol=1e-4, atol=1e-4)
+
+
+def long_batch(seed: int = 0) -> tuple[torch.Tensor, torch.Tensor]:
+    """Batch at the production window (W=30) with 15 sensors and mixed padding."""
+    generator = torch.Generator().manual_seed(seed)
+    x = torch.randn(6, 30, 15, generator=generator)
+    real = torch.tensor([1, 4, 7, 16, 29, 30])
+    return x, torch.arange(30)[None, :] >= (30 - real)[:, None]
+
+
+@pytest.mark.parametrize("name", TRANSFORMERS)
+def test_transformers_map_window_30_to_one_value_per_sample(name: str) -> None:
+    network = make_network(name, 30, 15, load_training_config()).eval()
+    x, mask = long_batch()
+    output = network(x, mask)
+    assert output.shape == (6,)
+    assert torch.isfinite(output).all()
+
+
+@pytest.mark.parametrize("name", TRANSFORMERS)
+def test_transformer_padding_values_do_not_change_output(name: str) -> None:
+    torch.manual_seed(0)
+    network = make_network(name, 30, 15, load_training_config()).eval()
+    x, mask = long_batch()
+    altered = torch.where(mask[:, :, None], x, 1e3 * torch.randn_like(x))
+    torch.testing.assert_close(network(x, mask), network(altered, mask), rtol=1e-4, atol=1e-4)
+    real_changed = torch.where(mask[:, :, None], x + 1.0, x)
+    assert not torch.allclose(network(x, mask), network(real_changed, mask))
+
+
+def test_patchtst_makes_nine_patches_for_window_30() -> None:
+    network = make_network("patchtst", 30, 15, load_training_config())
+    assert network.n_patches == 9
+    assert (network.patch_len, network.stride) == (6, 3)
+    seen: list[tuple[int, ...]] = []
+    network.encoder.register_forward_hook(
+        lambda _m, inputs, _o: seen.append(tuple(inputs[0].shape))
+    )
+    x, mask = long_batch()
+    network.eval()(x, mask)
+    assert seen == [(6 * 15, 9, 64)]  # sensors folded into the batch axis, 9 patch tokens
