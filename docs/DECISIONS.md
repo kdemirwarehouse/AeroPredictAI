@@ -176,3 +176,23 @@ Only H1 is a real implementation defect, and it is small, so it is unlikely to e
 - **Alternatives**. Split conformal on one hold-out (fewer calibration engines), full CV+ with per-fold predictions at test time (needs the fold models), and conformalised quantile regression (needs refitting).
 - **Trade-offs**. The OOF predictions come from models fitted on about 68 engines (80 minus the early-stopping engines), whereas the official predictions come from three-seed ensembles fitted on all 100; the ensemble is probably more accurate, so test intervals are likely somewhat conservative (wide). Calibration cutoffs are stratified uniformly over RUL 5–150, unlike the test distribution, so coverage is marginal and may differ by band. Cutoffs within an engine are correlated, repeats reuse engines, and 100 test engines give a coverage estimate with a standard error of about 3 points at 90%.
 - **Status**. Draft; CV results, the selected method, and the official test follow.
+
+### ADR 011 CV results and selected method
+
+Computed with `python scripts/evaluate_conformal.py --subset FD001` from the saved OOF predictions (15 folds; coverage, width, and dangerous-side rate on cutoffs with true RUL ≤ 150; mean ± std over folds). The official test was not opened.
+
+| Model | Method | Level | Coverage | Width | Danger side | Width 0–80 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| GRU | M1 symmetric | 80% | 80.8 ± 6.0% | 44.4 ± 2.9 | 8.4 ± 5.0% | 43.2 |
+| GRU | M1 symmetric | 90% | 90.8 ± 3.7% | 58.3 ± 2.4 | 3.6 ± 2.9% | 56.0 |
+| GRU | M2 asymmetric | 80% | 82.0 ± 5.7% | 46.0 ± 2.7 | 9.2 ± 5.5% | 45.0 |
+| GRU | M2 asymmetric | 90% | 91.7 ± 3.9% | 61.3 ± 2.4 | 4.4 ± 4.0% | 59.2 |
+| GRU | M3 Mondrian | 80% | 86.0 ± 5.2% | 47.4 ± 3.1 | 7.5 ± 4.2% | 37.0 |
+| GRU | M3 Mondrian | 90% | 94.8 ± 3.3% | 64.6 ± 2.9 | 2.7 ± 3.2% | 56.7 |
+
+- **Selection (GRU only)**. M1 (+0.8 / +0.8 points of coverage deviation) and M2 (+2.0 / +1.7) are eligible; M3 over-covers (+6.0 / +4.8) and is not. Over the 0–80 band at 90%, M1 (56.0) is narrower than M2 (59.2) by more than the 2% tie margin. **M1 symmetric is selected.** The simplest method also happens to be the narrowest eligible one, so the tie-break to simplicity was not needed.
+- **Why M3 over-covers**. Buckets with little calibration weight (especially predicted RUL ≥ 125) have wide or infinite quantiles and use the pooled fallback, which is conservative; the finite-sample correction also bites in every bucket. Its 0–80 width is narrow at 80% (37.0) but its overall width is the largest.
+- **By band (GRU, M1, 90%)**: coverage 100% at 0–30, 90.0% at 30–80, 88.0% at 80–150, and 4.3% above 150 (structural, from the 125 cap). At 80% the 80–150 band is under-covered (74.1%) and 0–30 over-covered: a single symmetric width is a marginal guarantee, not a conditional one. M2 and M3 do not remove this.
+- **Dangerous side (true RUL below the lower bound)**: 3.6 ± 2.9% at 90% and 8.4 ± 5.0% at 80% for M1, close to the nominal half of the miscoverage (5% and 10%).
+- **Other models (not used for selection)**. LSTM, MLP, and XGBoost reach 80.0–80.8% and 90.6–90.7% with M1, with widths of 44.6 / 47.1 / 50.6 at 80% and 60.4 / 61.8 / 65.0 at 90%. The GRU's better point accuracy yields the narrowest intervals; the ranking by width follows the ranking by RMSE. Details in `conformal_cv.md`.
+- **Next**. The official test is scored once with M1 for the GRU. The calibration for the saved GRU bundle is written to `day2_selected_conformal.json` next to the bundle.
