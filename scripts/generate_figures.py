@@ -6,6 +6,7 @@ from aeropredict.evaluation.conformal_figures import generate_conformal_figures
 from aeropredict.evaluation.diagnostics import generate_evaluation_figures
 from aeropredict.evaluation.exploration import generate_eda
 from aeropredict.evaluation.final_figures import generate_final_figures
+from aeropredict.evaluation.transfer_figures import generate_transfer_figures
 
 
 def main() -> None:
@@ -13,7 +14,7 @@ def main() -> None:
     parser = dataset_parser(__doc__)
     parser.add_argument(
         "--stage",
-        choices=("all", "eda", "evaluation", "benchmark", "final", "conformal"),
+        choices=("all", "eda", "evaluation", "benchmark", "final", "conformal", "transfer"),
         default="all",
     )
     args = parser.parse_args()
@@ -32,6 +33,8 @@ def main() -> None:
         args.stage == "all" and (data.metrics_dir() / "conformal_cv.json").exists()
     ):
         generate_conformal_figures(data)
+    if args.stage == "transfer":
+        generate_transfer_figures(data)
 
 
 if __name__ == "__main__":
