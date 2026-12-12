@@ -53,7 +53,7 @@ def test_unknown_architecture_is_rejected(fleet) -> None:
     config = small_config()
     data = add_training_rul(fleet(units=4), config.rul_cap)
     with pytest.raises(ValueError, match="Unknown deep architecture"):
-        DeepRegressor("transformer", config).fit(data)
+        DeepRegressor("perceiver", config).fit(data)
 
 
 def test_predictions_are_never_negative(fleet) -> None:
