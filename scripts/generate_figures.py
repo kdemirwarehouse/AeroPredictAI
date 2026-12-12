@@ -2,6 +2,7 @@
 
 from aeropredict.config import dataset_parser, load_data_config, load_training_config
 from aeropredict.evaluation.benchmark_figures import generate_benchmark_figures
+from aeropredict.evaluation.conformal_figures import generate_conformal_figures
 from aeropredict.evaluation.diagnostics import generate_evaluation_figures
 from aeropredict.evaluation.exploration import generate_eda
 from aeropredict.evaluation.final_figures import generate_final_figures
@@ -11,7 +12,9 @@ def main() -> None:
     """Create all figure sets, or run one stage independently."""
     parser = dataset_parser(__doc__)
     parser.add_argument(
-        "--stage", choices=("all", "eda", "evaluation", "benchmark", "final"), default="all"
+        "--stage",
+        choices=("all", "eda", "evaluation", "benchmark", "final", "conformal"),
+        default="all",
     )
     args = parser.parse_args()
     data = load_data_config(args.subset)
@@ -25,6 +28,10 @@ def main() -> None:
         args.stage == "all" and (data.metrics_dir() / "day2_official_test_metrics.csv").exists()
     ):
         generate_final_figures(data)
+    if args.stage == "conformal" or (
+        args.stage == "all" and (data.metrics_dir() / "conformal_cv.json").exists()
+    ):
+        generate_conformal_figures(data)
 
 
 if __name__ == "__main__":

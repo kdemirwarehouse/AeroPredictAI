@@ -154,6 +154,10 @@ The Linear, Random Forest, and XGBoost rows equal the Day 1 table, which confirm
 
 Run order: `python scripts/evaluate_cv.py`, `python scripts/select_model.py`, `python scripts/final_evaluation.py` (needs the `dl` extra), then `python scripts/generate_figures.py --stage final`. The selected bundle is `artifacts/models/FD001/day2_selected.pt`, reloadable through `aeropredict.deep.bundle.load_deep_bundle(path).predict(observations)`. The Day 1 bundle is kept. See notebook `04_cv_and_deep_models.ipynb`.
 
+## Prediction intervals
+
+The GRU's point estimate comes with a conformal interval (ADR 011): residuals from the other folds of the same repeat calibrate each fold's engines (cross-conformal), so no calibration engine is the target. Three methods were compared on the GRU in CV and the symmetric one (M1, about ±29 cycles at 90%) was selected by a rule fixed beforehand. On the official test, 90% intervals covered 91.0% of the 100 endpoints (80% intervals: 85.0%), with mean widths of 56.7 and 44.2 cycles; 4.0% of engines failed sooner than the lower bound at the 90% level, all in the 30-80 RUL band, which is under-covered (80%). Intervals are calibrated for true RUL up to 150 and are wide near failure (mean width 47 cycles at RUL below 30). Use `load_deep_bundle(path).predict_interval(observations, level)`; figures come from `python scripts/generate_figures.py --stage conformal`. Details are in the [decision record](docs/DECISIONS.md).
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)

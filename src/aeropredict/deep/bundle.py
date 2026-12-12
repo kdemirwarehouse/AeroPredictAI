@@ -50,6 +50,27 @@ class DeepBundle:
         mean = self.predict_members(observations).mean(axis=0)
         return pd.Series(mean, index=observations.index, name="predicted_rul")
 
+    def predict_interval(
+        self, observations: pd.DataFrame, level: float = 0.9, calibration_path: Path | None = None
+    ) -> pd.DataFrame:
+        """Return ``lower``, ``prediction``, ``upper`` per observation with conformal coverage.
+
+        The calibration residuals and method are read from ``<bundle>_conformal.json`` next to
+        the bundle file (ADR 011) unless ``calibration_path`` is given. ``level`` is a coverage
+        such as 0.9; the lower bound is never below 0.
+        """
+        from aeropredict.evaluation.conformal import interval_frame, load_calibration
+
+        path = calibration_path or getattr(self, "path", None)
+        if path is None:
+            raise ValueError("Pass calibration_path, or load the bundle with load_deep_bundle")
+        if calibration_path is None:
+            path = path.with_name(f"{path.stem}_conformal.json")
+        calibration, method = load_calibration(path)
+        frame = interval_frame(calibration, method, level, self.predict(observations).to_numpy())
+        frame.index = observations.index
+        return frame
+
 
 def bundle_state(
     members: list[DeepRegressor], seeds: list[int], epochs: int, metadata: dict
@@ -89,4 +110,6 @@ def load_deep_bundle(path: Path) -> DeepBundle:
     state = torch.load(path, weights_only=True)
     if state.get("format_version") != FORMAT_VERSION:
         raise ValueError("Unsupported deep bundle format")
-    return DeepBundle(state)
+    bundle = DeepBundle(state)
+    bundle.path = path
+    return bundle

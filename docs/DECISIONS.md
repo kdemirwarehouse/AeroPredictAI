@@ -158,3 +158,58 @@ Only H1 is a real implementation defect, and it is small, so it is unlikely to e
 - **transformer, full protocol** (15 folds, official test unopened). Main RMSE (true RUL ≤ 150) **20.49 ± 1.65** [19.54, 21.63]: 5th of 22 candidates, behind GRU 17.33, LSTM 17.92, MLP 18.43 and XGBoost 19.58, level with Random Forest temporal (20.50). ΔRMSE vs GRU +3.18 [+2.45, +3.90], so it is not equal to the best. The Day 2 selection and `COMPLEXITY_ORDER` are unchanged; this is an observation.
 - **Reading**. Under shared settings with no warm-up and about 70k parameters, plain attention over the window does not beat the GRU, the LSTM, or the MLP on 7k stride-2 windows. It is worst close to failure (RUL below 30: RMSE 8.8 against 5.5 for GRU and MLP). It does not show the CNN's overfitting pattern (see PROJECT_STATE). No conclusion about PatchTST.
 - **Limits**. One seed per fold, untuned values, intervals reflect engine sampling only, and `patchtst` has no CV result.
+
+## ADR 011 · Conformal prediction intervals
+
+- **Context**. Models return one RUL number. Maintenance planning needs a range with a stated coverage, and the dangerous error is an engine failing earlier than the interval allows. Out-of-fold (OOF) predictions already exist for every candidate (`cv_predictions.csv`, 5 folds × 3 repeats, five cutoffs per engine), so intervals can be calibrated without refitting any model. This ADR is written before any code.
+- **Notation**. For one cutoff, `pred` is the model's RUL estimate and the signed residual is `r = true − pred`. An interval is `[max(0, pred + q_lo), pred + q_hi]`. The **dangerous side** is a true RUL below the lower bound (the engine fails sooner than predicted).
+- **Calibration (cross-conformal, CV+ style)**. For an engine in fold `f` of repeat `ρ`, the calibration residuals come from the OOF predictions of the other folds of the same repeat `ρ`. Engines are disjoint across folds within a repeat, so no calibration residual belongs to, or was predicted by a model that saw, the target engine. Only calibration cutoffs with true RUL ≤ `protocol.selection_max_rul` (150) are used, in line with ADR 006's addendum and the official test range (maximum 145); the 125-cap bias above 150 would otherwise dominate the upper quantiles. Each engine carries equal total weight in calibration: a residual's weight is `1 / (the engine's calibration cutoffs)`, which is 1/5 when all five cutoffs are present.
+- **Quantile**. The weighted quantile with the finite-sample rule: with total weight `W`, sort residuals and take the smallest value whose cumulative weight reaches `level × (W + 1)`; when that exceeds `W` the quantile is infinite. For two-sided methods the miscoverage `α = 1 − level` is split `α/2` on each side (the lower quantile is the negated upper quantile of `−r`).
+- **Methods** (all compared).
+  - **M1 symmetric**. `q` is the quantile of `|r|` at `level`; interval `pred ± q`.
+  - **M2 asymmetric**. Separate lower and upper quantiles of the signed residual, each at `1 − α/2`.
+  - **M3 Mondrian**. M2 computed separately inside buckets of the **predicted** RUL: [0, 40), [40, 80), [80, 125), [125, ∞), fixed now. A cutoff uses the calibration residuals whose own prediction falls in the same bucket. Buckets use the prediction, never the true RUL, which would leak the label. When a bucket's quantile would be infinite (too little calibration weight), that side falls back to the pooled M2 quantile.
+- **Levels**. 80% and 90%. The lower bound never goes below 0.
+- **Metrics**. Coverage, mean width, dangerous-side rate, overall and by true-RUL band (0–30, 30–80, 80–150, 150+), mean ± std over the 15 folds. Selection metrics use cutoffs with true RUL ≤ 150; the 150+ band is reported but never used. Computed for GRU, LSTM, MLP, and XGBoost temporal piecewise; **the method is selected from GRU only**.
+- **Selection rule** (GRU, CV only). A method is eligible when its mean coverage on cutoffs with true RUL ≤ 150 is within ±2 percentage points of the target at **both** levels. Among eligible methods the narrowest mean width over cutoffs with true RUL in [0, 80) at the 90% level wins; widths within 2% (relative) of the narrowest are tied, and ties go to the simpler method (M1 < M2 < M3). If none is eligible, the method with the smallest worst-case coverage deviation is taken.
+- **Official test**. Opened once, only for the selected method and the GRU, after the CV results and the choice have been committed and pushed. Calibration uses all GRU OOF residuals (all repeats; each engine's weights sum to 1 across repeats). The method is not changed after seeing the test result. The script refuses a second run without `--force`.
+- **Alternatives**. Split conformal on one hold-out (fewer calibration engines), full CV+ with per-fold predictions at test time (needs the fold models), and conformalised quantile regression (needs refitting).
+- **Trade-offs**. The OOF predictions come from models fitted on about 68 engines (80 minus the early-stopping engines), whereas the official predictions come from three-seed ensembles fitted on all 100; the ensemble is probably more accurate, so test intervals are likely somewhat conservative (wide). Calibration cutoffs are stratified uniformly over RUL 5–150, unlike the test distribution, so coverage is marginal and may differ by band. Cutoffs within an engine are correlated, repeats reuse engines, and 100 test engines give a coverage estimate with a standard error of about 3 points at 90%.
+- **Status**. Accepted. CV results, the selected method, and the single official test scoring are recorded below.
+
+### ADR 011 CV results and selected method
+
+Computed with `python scripts/evaluate_conformal.py --subset FD001` from the saved OOF predictions (15 folds; coverage, width, and dangerous-side rate on cutoffs with true RUL ≤ 150; mean ± std over folds). The official test was not opened.
+
+| Model | Method | Level | Coverage | Width | Danger side | Width 0–80 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| GRU | M1 symmetric | 80% | 80.8 ± 6.0% | 44.4 ± 2.9 | 8.4 ± 5.0% | 43.2 |
+| GRU | M1 symmetric | 90% | 90.8 ± 3.7% | 58.3 ± 2.4 | 3.6 ± 2.9% | 56.0 |
+| GRU | M2 asymmetric | 80% | 82.0 ± 5.7% | 46.0 ± 2.7 | 9.2 ± 5.5% | 45.0 |
+| GRU | M2 asymmetric | 90% | 91.7 ± 3.9% | 61.3 ± 2.4 | 4.4 ± 4.0% | 59.2 |
+| GRU | M3 Mondrian | 80% | 86.0 ± 5.2% | 47.4 ± 3.1 | 7.5 ± 4.2% | 37.0 |
+| GRU | M3 Mondrian | 90% | 94.8 ± 3.3% | 64.6 ± 2.9 | 2.7 ± 3.2% | 56.7 |
+
+- **Selection (GRU only)**. M1 (+0.8 / +0.8 points of coverage deviation) and M2 (+2.0 / +1.7) are eligible; M3 over-covers (+6.0 / +4.8) and is not. Over the 0–80 band at 90%, M1 (56.0) is narrower than M2 (59.2) by more than the 2% tie margin. **M1 symmetric is selected.** The simplest method also happens to be the narrowest eligible one, so the tie-break to simplicity was not needed.
+- **Why M3 over-covers**. Buckets with little calibration weight (especially predicted RUL ≥ 125) have wide or infinite quantiles and use the pooled fallback, which is conservative; the finite-sample correction also bites in every bucket. Its 0–80 width is narrow at 80% (37.0) but its overall width is the largest.
+- **By band (GRU, M1, 90%)**: coverage 100% at 0–30, 90.0% at 30–80, 88.0% at 80–150, and 4.3% above 150 (structural, from the 125 cap). At 80% the 80–150 band is under-covered (74.1%) and 0–30 over-covered: a single symmetric width is a marginal guarantee, not a conditional one. M2 and M3 do not remove this.
+- **Dangerous side (true RUL below the lower bound)**: 3.6 ± 2.9% at 90% and 8.4 ± 5.0% at 80% for M1, close to the nominal half of the miscoverage (5% and 10%).
+- **Other models (not used for selection)**. LSTM, MLP, and XGBoost reach 80.0–80.8% and 90.6–90.7% with M1, with widths of 44.6 / 47.1 / 50.6 at 80% and 60.4 / 61.8 / 65.0 at 90%. The GRU's better point accuracy yields the narrowest intervals; the ranking by width follows the ranking by RMSE. Details in `conformal_cv.md`.
+- **Next**. The official test is scored once with M1 for the GRU. The calibration for the saved GRU bundle is written to `day2_selected_conformal.json` next to the bundle.
+
+### ADR 011 official test result (once, M1 for the GRU)
+
+Run after the CV results and the selection were committed and pushed (`python scripts/evaluate_conformal_test.py --subset FD001`, outputs `day3_conformal_test.json` and `day3_conformal_test_intervals.csv`). Calibration: all 1,215 GRU OOF cutoffs with true RUL ≤ 150 (every engine has total weight 1), applied to the Day 2 three-seed GRU predictions of the 100 official endpoints (true RUL 7–145). The method was not changed afterwards.
+
+| Level | Coverage | Mean width | Dangerous side (true RUL below the lower bound) |
+| ---: | ---: | ---: | ---: |
+| 80% | 85.0% | 44.2 | 7.0% |
+| 90% | 91.0% | 56.7 | 4.0% |
+
+By true-RUL band (coverage / dangerous-side rate, engines): at 90%, 0–30: 100% / 0% (25), 30–80: 80.0% / 20.0% (20), 80–150: 90.9% / 0% (55); at 80%, 0–30: 100% / 0%, 30–80: 70.0% / 25.0%, 80–150: 83.6% / 3.6%.
+
+- **Reading**. Coverage reaches the target at 90% (91.0%) and exceeds it at 80% (85.0%). With 100 engines the standard error of a coverage estimate is about 3 points at 90%, so neither deviation is significant. The CV and test numbers agree (90%: 90.8% against 91.0%).
+- **Where it fails**. The 30–80 band is under-covered (80% at the 90% level, 70% at the 80% level, 20 engines each) and holds all four of the dangerous-side misses at 90% (4.0% overall). Near failure (RUL below 30) every engine is covered, but the interval is wide (mean width 47.3 cycles at 90%, with the lower bound clipped at 0), so it is of little use for deciding about an engine that is about to fail. The symmetric width is a marginal guarantee, not a per-band one.
+- **The conservativeness caveat did not show**. The expected extra width from calibrating on fold models while predicting with a seed-averaged all-engines model is not visible: the width is the same ±q as in CV by construction (M1 uses one pooled quantile), and 90% coverage is on target rather than high. A real check would need per-band coverage on more than 100 engines.
+- **Limits**. One method, one subset, 100 endpoints, calibration residuals from fold models and test predictions from the final model, and OOF cutoffs that are uniform over RUL 5–150 while the test distribution differs. No claim is made above 150 (the cap makes coverage structurally low there, and the test has no such engine).
+
