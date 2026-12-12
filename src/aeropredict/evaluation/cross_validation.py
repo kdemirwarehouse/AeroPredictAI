@@ -24,6 +24,9 @@ from aeropredict.features.engineering import EngineFeatures
 from aeropredict.models.baseline import MODEL_NAMES, make_regressor, predict_nonnegative
 
 LOGGER = logging.getLogger(__name__)
+ZS_MODELS = tuple(
+    f"zs_{name}" for name in ("hi_linear", "chronos2_uni", "chronos2_cov", "timesfm25", "moirai2")
+)
 DEEP_MODELS = ("mlp", "lstm", "gru", "cnn", "cnn_v2", "transformer", "patchtst")
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
@@ -69,9 +72,16 @@ def protocol_folds(train: pd.DataFrame, config: TrainingConfig) -> Iterator[Fold
 
 
 def _record(
-    fold: Fold, key: dict[str, str], estimate: np.ndarray, extra: dict[str, float] | None = None
+    fold: Fold,
+    key: dict[str, str],
+    estimate: np.ndarray,
+    extra: dict[str, float] | None = None,
+    columns: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
-    """Format one candidate's cutoff predictions and its fold metrics."""
+    """Format one candidate's cutoff predictions and its fold metrics.
+
+    ``columns`` holds optional per-cutoff extras (the zero-shot interval, for example).
+    """
     points = fold.endpoints
     predictions = pd.DataFrame(
         {
@@ -84,6 +94,8 @@ def _record(
             "predicted_rul": estimate,
         }
     )
+    if columns is not None:
+        predictions = pd.concat([predictions, columns.reset_index(drop=True)], axis=1)
     score = {
         "repeat": fold.repeat,
         "fold": fold.fold,
@@ -104,16 +116,19 @@ def evaluate_fold(
     ``models`` may mix baseline names and deep names (see ``DEEP_MODELS``). Returns
     long-format cutoff predictions and per-candidate metrics for the fold.
     """
-    unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS)
+    unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS) - set(ZS_MODELS)
     if unknown:
         raise ValueError(f"Unknown models {sorted(unknown)}")
     points = fold.endpoints
     predictions, scores = [], []
 
     def add(
-        key: dict[str, str], estimate: np.ndarray, extra: dict[str, float] | None = None
+        key: dict[str, str],
+        estimate: np.ndarray,
+        extra: dict[str, float] | None = None,
+        columns: pd.DataFrame | None = None,
     ) -> None:
-        frame, score = _record(fold, key, estimate, extra)
+        frame, score = _record(fold, key, estimate, extra, columns)
         predictions.append(frame)
         scores.append(score)
 
@@ -139,6 +154,14 @@ def evaluate_fold(
             "parameters": network.n_parameters_,
         }
         add({"model": name, "feature_mode": "window", "target": "piecewise"}, estimate, training)
+    for name in (name for name in ZS_MODELS if name in models):
+        # Foundation-model imports stay inside aeropredict.zeroshot (optional `fm` environment).
+        from aeropredict.zeroshot.evaluation import KEY, zero_shot_fold
+
+        estimate, columns, timing = zero_shot_fold(
+            name, fold.fitting, fold.validation, points, config
+        )
+        add({"model": name, **KEY}, estimate, timing, columns)
     return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
 
 
