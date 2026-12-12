@@ -122,3 +122,21 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 - **Fix.** `cnn_v2` computes BatchNorm over real steps only, with every hyperparameter of `cnn` unchanged. Full protocol, 15 folds: main RMSE 25.96 ± 1.74 against 26.10 ± 1.84 for `cnn` (10th and 11th of 17). The gap to GRU (17.33) is not closed.
 - **Reading.** The CNN fits training windows best (RMSE 6.0 cycles) and held-out engines worst (21.4, against 15.7 MLP and 11.7 LSTM in the diagnosis fold). It predicts too late near failure (bias +16.7 at RUL 25–50) and too early far from it. No further implementation defect was found. Pooling, depth, regularisation, and tuning are Day 6 questions.
 - **Limits.** Mechanism checks use one fold and one seed; `cnn_v2` has one seed per fold.
+
+## Day 3 · Transformer baselines · 2026-12-12
+
+[ADR 010](DECISIONS.md). Observation only: the GRU selection (ADR 008) and the official test are untouched. Full protocol, 15 folds.
+
+- **transformer** (70,081 parameters): main RMSE (true RUL ≤ 150) 20.49 ± 1.65, **5th of 22**, level with Random Forest temporal (20.50) and behind GRU 17.33, LSTM 17.92, MLP 18.43, XGBoost 19.58. ΔRMSE vs best +3.18 [+2.45, +3.90].
+- **patchtst** (69,057 parameters, 9 patches): **not run**. One fold took 544 s (38 epochs), so 15 folds would take about 2 to 2.5 hours, over the 45-minute rule; waiting for approval.
+- **RUL bands** (RMSE / bias in cycles, true RUL ≤ 150):
+
+| Band | GRU | MLP | transformer |
+| --- | ---: | ---: | ---: |
+| 0–30 | 5.5 / +1.3 | 5.5 / +1.2 | 8.8 / +2.7 |
+| 30–80 | 17.2 / +8.7 | 17.9 / +8.2 | 22.2 / +11.6 |
+| 80–150 | 20.1 / −8.2 | 21.6 / −8.6 | 22.3 / −7.6 |
+
+  The transformer loses mostly near failure: it predicts late in the two lower bands and about as early as the others in the top one.
+- **Training versus early-stopping error** (fold 0, eval mode, cycles): transformer 10.3 → 15.8 (gap 5.5), MLP 9.7 → 15.7 (6.1), GRU 12.6 → 13.3 (0.7), CNN 6.0 → 21.4 (15.4, ADR 009). So the transformer has a moderate generalisation gap like the MLP and none of the CNN's overfitting; it also has a smooth curve (mean epoch jump 0.78 cycles, CNN 2.6). It stops early (17.6 epochs on average, best 11.6, against 30.7 / 24.8 for the GRU) and is not as accurate on training windows as on the recurrent ones, which suggests slow learning under shared settings rather than memorisation. One fold and one seed.
+- **Training time**: transformer 61 s per fold, 918 s in total (GRU 2,848 s, LSTM 902 s, MLP 18 s). PatchTST about 540 s per fold.

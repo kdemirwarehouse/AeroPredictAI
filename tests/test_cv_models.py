@@ -50,4 +50,4 @@ def test_deep_model_rows_use_the_cv_prediction_format(fleet) -> None:
         predictions
     )
     with pytest.raises(ValueError, match="Unknown models"):
-        evaluate_fold(folds[0], config, models=("transformer",))
+        evaluate_fold(folds[0], config, models=("perceiver",))
