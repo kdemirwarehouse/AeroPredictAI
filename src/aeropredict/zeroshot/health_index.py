@@ -12,6 +12,8 @@ from aeropredict.deep.windows import WindowBuilder
 HEALTHY_CYCLES = 30
 FAILING_CYCLES = 10
 SMOOTHING = 5
+THRESHOLD_QUANTILE_V1 = 0.5
+THRESHOLD_QUANTILE_V2 = 0.9
 
 
 def causal_smooth(values: NDArray[np.floating], span: int = SMOOTHING) -> NDArray[np.float64]:
@@ -30,8 +32,14 @@ class HealthIndex:
 
     ``fit`` uses only the supplied (fitting) engines: the first ``HEALTHY_CYCLES`` cycles are
     labelled 1, the last ``FAILING_CYCLES`` cycles 0, and the cycles between are ignored. The
-    failure threshold is the median smoothed HI at each fitting engine's last cycle.
+    failure threshold is a quantile of the smoothed HI at each fitting engine's last cycle: the
+    median in ADR 013 (v1, the default) and the 90th percentile in ADR 014 (v2).
     """
+
+    def __init__(self, threshold_quantile: float = THRESHOLD_QUANTILE_V1) -> None:
+        if not 0.0 < threshold_quantile < 1.0:
+            raise ValueError("threshold_quantile must lie in (0, 1)")
+        self.threshold_quantile = threshold_quantile
 
     def fit(self, fitting: pd.DataFrame, config: TrainingConfig) -> "HealthIndex":
         """Fit sensors, scaling, the regression, and the threshold on fitting engines only."""
@@ -48,7 +56,7 @@ class HealthIndex:
         self.model_ = LinearRegression().fit(scaled[keep], healthy[keep].astype(float))
         smoothed = self._smooth_by_engine(ordered["unit_id"].to_numpy(), self._raw(scaled))
         at_end = cycle == last
-        self.threshold_ = float(np.median(smoothed[at_end]))
+        self.threshold_ = float(np.quantile(smoothed[at_end], self.threshold_quantile))
         return self
 
     @property

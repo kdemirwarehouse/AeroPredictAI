@@ -8,12 +8,25 @@ import pandas as pd
 
 from aeropredict.config import TrainingConfig
 from aeropredict.zeroshot.forecasters import LEVELS, Forecaster, make_forecaster
-from aeropredict.zeroshot.health_index import HealthIndex
+from aeropredict.zeroshot.health_index import (
+    THRESHOLD_QUANTILE_V1,
+    THRESHOLD_QUANTILE_V2,
+    HealthIndex,
+)
 from aeropredict.zeroshot.rul import HORIZON, rul_from_quantiles
 
 ZS_PREFIX = "zs_"
+ZS2_PREFIX = "zs2_"
 SHORT_CONTEXT = 10
 KEY = {"feature_mode": "health_index", "target": "zero_shot"}
+KEY_V2 = {"feature_mode": "health_index_v2", "target": "zero_shot"}
+
+
+def version_settings(model: str) -> tuple[str, float, dict[str, str]]:
+    """Return forecaster name, threshold quantile, and row key for a ``zs_`` or ``zs2_`` model."""
+    if model.startswith(ZS2_PREFIX):
+        return model.removeprefix(ZS2_PREFIX), THRESHOLD_QUANTILE_V2, KEY_V2
+    return model.removeprefix(ZS_PREFIX), THRESHOLD_QUANTILE_V1, KEY
 
 
 @cache
@@ -34,8 +47,8 @@ def zero_shot_fold(
     The HI and its threshold are fitted on ``fitting`` only. Each cutoff's context is the
     smoothed HI up to and including that cycle (causal), forecast in one batch.
     """
-    name = model.removeprefix(ZS_PREFIX)
-    index = HealthIndex().fit(fitting, config)
+    name, quantile, _ = version_settings(model)
+    index = HealthIndex(quantile).fit(fitting, config)
     series = index.transform(validation)
     grouped = {int(u): g for u, g in series.groupby("unit_id", sort=False)}
     contexts, covariates = [], []

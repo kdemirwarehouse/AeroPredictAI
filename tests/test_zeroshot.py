@@ -161,3 +161,18 @@ def test_chronos_pipeline_api_when_installed() -> None:
     chronos = pytest.importorskip("chronos")
     assert hasattr(chronos, "Chronos2Pipeline")
     assert len(SENSORS) == 21
+
+
+def test_v2_threshold_is_the_90th_percentile_and_lets_more_engines_cross() -> None:
+    config = load_training_config()
+    fitting = degrading_fleet(range(1, 21))
+    v1 = HealthIndex().fit(fitting, config)
+    v2 = HealthIndex(0.9).fit(fitting, config)
+    assert np.allclose(v1.model_.coef_, v2.model_.coef_)  # only the threshold differs
+    ends = v2.transform(fitting).groupby("unit_id").tail(1)["hi"]
+    assert v2.threshold_ == pytest.approx(float(np.quantile(ends, 0.9)))
+    assert v2.threshold_ > v1.threshold_
+    crossed = lambda index: hi_quality(index.transform(fitting), index.threshold_)["crossed"].mean()  # noqa: E731
+    assert crossed(v2) >= 0.9 > crossed(v1) + 0.2
+    with pytest.raises(ValueError):
+        HealthIndex(1.0)
