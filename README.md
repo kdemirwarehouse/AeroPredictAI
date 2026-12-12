@@ -67,6 +67,19 @@ Deep learning models are optional. The base install and CI do not need PyTorch. 
 
 All `torch` imports live under `src/aeropredict/deep/`.
 
+Zero-shot foundation models (ADR 013) need a separate environment so the main venv and CI stay light. Chronos-2, TimesFM 2.5, and Moirai 2.0 are installed there (Python 3.12, CPU wheel, weights from public Hugging Face repositories, no token):
+
+```powershell
+python -m venv .venv-fm
+.\.venv-fm\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.\.venv-fm\Scripts\python.exe -m pip install -e . chronos-forecasting "timesfm[torch]" uni2ts
+# uni2ts pins old torch/numpy/pandas/scipy; restore the newer ones afterwards:
+.\.venv-fm\Scripts\python.exe -m pip install -U torch --index-url https://download.pytorch.org/whl/cpu
+.\.venv-fm\Scripts\python.exe -m pip install -U "numpy>=2" "pandas>=2.2,<3" "scipy>=1.12"
+```
+
+`pip check` then reports `uni2ts` and `gluonts` pin violations; Moirai 2.0 ran anyway. The `fm` extra in `pyproject.toml` is informational. `.venv-fm` is git-ignored and all foundation-model imports live under `src/aeropredict/zeroshot/`.
+
 On macOS or Linux use `.venv/bin/python` in place of the Windows interpreter path. The reference constraints record the core Windows/CPython 3.12 environment. Without those constraints, the package resolves versions in the ranges declared by `pyproject.toml`.
 
 ## Usage
@@ -161,6 +174,10 @@ The GRU's point estimate comes with a conformal interval (ADR 011): residuals fr
 ## Transfer to FD003
 
 Models trained on FD001 (one fault type) were scored on the FD003 training engines (two fault modes) at the same cutoffs as an in-domain cross-validation, with sensor selection and scaling kept from FD001 (ADR 012). The FD003 official test was not used. RMSE at true RUL up to 150 rose from 17.8-18.9 in-domain to 26.4 (XGBoost), 35.2 (GRU), 36.4 (LSTM), and 95.6 (MLP): penalties of +7.7, +17.4, +18.0, and +77.7 cycles, all with 95% intervals above 0. Models predict failure too late near the end of life (GRU bias +33 cycles at RUL 0-30). The loss sits in one group of 43 longer-lived engines found by unsupervised clustering (the other 57 transfer without loss); the clusters are exploratory and not fault types. FD001-calibrated 90% prediction intervals covered only 69% of the GRU's transfer predictions. See [decision record](docs/DECISIONS.md) and `python scripts/evaluate_transfer.py`.
+
+## Zero-shot foundation models
+
+Chronos-2, TimesFM 2.5, and Moirai 2.0 small forecast without training, but they output a future series, not RUL. So a linear health index (HI, 1 early in life and 0 near failure, fitted on the fitting engines of each fold) is forecast 200 cycles ahead and RUL is the first step at which the median forecast reaches a threshold (the median HI at the last cycle of the fitting engines). Nothing is fine-tuned and the official test was not used (ADR 013, fixed before any code). With the full CV protocol, RMSE at true RUL up to 150 is 75.97 for a straight-line extrapolation of the HI (`zs_hi_linear`), 97.54 for Chronos-2 with covariates, 104.25 for Chronos-2, 116.44 for Moirai 2.0, and 120.03 for TimesFM 2.5, against 17.33 for the GRU: **the foundation models do not beat the straight line, and none comes close to the trained models**. The cause is mostly the pre-registered HI and threshold: a median threshold is reached before failure by only 50% of engines, and even the engine's own true future HI gives RMSE 93.4. The forecasts are nearly flat, so they predict failure far too late, and the approximate 80% quantile bands cover 5 to 8% of true RUL. Model cards do not mention C-MAPSS, but they do not list every training series. Run a model with `.\.venv-fm\Scripts\python.exe scripts/evaluate_cv.py --models zs_chronos2_uni` (`zs_hi_linear` runs in the main venv); figure: `generate_figures.py --stage zeroshot` in `.venv-fm`. Details are in the [decision record](docs/DECISIONS.md).
 
 ## Visualizations
 

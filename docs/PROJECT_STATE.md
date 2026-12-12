@@ -168,3 +168,25 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 - **Time**: in-domain FD003 full CV fitted LSTM 1,352 s, GRU 1,154 s, MLP 25 s; transfer 266 s.
 - **Limits**: one source/target pair, simulated data, fold models with fewer engines than the transfer models (penalty probably understated), exploratory clusters. Figures: `generate_figures.py --subset FD003 --stage transfer`.
 
+## Day 3 · Zero-shot foundation models · 2026-12-12
+
+[ADR 013](DECISIONS.md), written and pushed before any code. Chronos-2 (uni and with covariates), TimesFM 2.5, and Moirai 2.0 small forecast a per-fold linear health index and RUL is the first step at which the median forecast reaches the median end-of-life HI of the fitting engines; a straight-line extrapolation is the reference. Full protocol (15 folds), no fine-tuning, official test unopened. Outputs: `zeroshot_report.json`, `benchmark_card.{json,md}`, `figures/FD001/zeroshot_examples.png`.
+
+| Candidate | Main RMSE (± std) | Rank of 27 | Predicted at 200 | Bias | Full-run time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| zs_hi_linear | 75.97 ± 2.85 | 23 | 48% | +64 | 0.1 s |
+| zs_chronos2_cov | 97.54 ± 3.37 | 24 | 72% | +86 | 531 s |
+| zs_chronos2_uni | 104.25 ± 3.59 | 25 | 78% | +93 | 47 s |
+| zs_moirai2 | 116.44 ± 3.43 | 26 | 90% | +107 | 207 s |
+| zs_timesfm25 | 120.03 ± 2.68 | 27 | 92% | +111 | 132 s |
+
+- **Do they beat the straight line? No.** All four are 21.6 to 44.1 cycles worse than `zs_hi_linear` (intervals do not overlap) and all are worse than the Dummy baseline (43.13). GRU 17.33, LSTM 17.92, MLP 18.43, and XGBoost 19.58 hold ranks 1 to 4. Covariates help Chronos-2 by 6.7 cycles.
+- **By RUL band** (RMSE / bias, 0-30 and 30-80): `hi_linear` 17.2 / +10.7 and 83.6 / +70.2; Chronos-2 cov 48.9 / +25.9 and 125.1 / +115.6; TimesFM 139.0 / +112.1 and 145.7 / +144.7. At 80-150 all five are 83 to 89 (bias +80 to +87). In the 150+ band the foundation models (31.6) beat `hi_linear` (42.1) only because predicting 200 is nearly right there.
+- **HI quality (no forecast).** The smoothed HI crosses the threshold before failure in 50.3% of fitting and 50.0% of validation engines (by construction of a median threshold); when it does, it crosses 4.4 cycles early on average (10th to 90th percentile 8 to 0). A diagnostic ceiling that reads RUL from the engine's own true future HI gives RMSE 93.4 (51.4% never cross). The HI follows the end of life, but the threshold rule caps every forecaster, so this experiment cannot say how good the foundation models are with a better HI.
+- **Intervals.** The approximate 80% bands cover 5.4 to 7.7% of true RUL (≤150) with widths 27 to 41 cycles, and 92 to 94% of true RULs fall below the lower bound. ADR 011's GRU M1 conformal 80% interval covers 80.8% with width 44.4 and 8.4% below the lower bound. Quantile-path crossings are not a calibrated first-passage distribution.
+- **Setup and time.** All three packages installed (about 4, 3, and 10 minutes) after resolving a pin conflict: `uni2ts` pins `torch<2.5`, `numpy~=1.26`, and an old pandas, which broke Chronos-2 and the project; reinstalling newer versions fixed it and left `pip check` warnings. Weights downloaded without a token (2.5 to 5.4 minutes each). `--quick` took 27, 55, 79, and 192 s, so every full run ran under the 45-minute rule. Model cards do not mention C-MAPSS but also do not list every pretraining series, so contamination is unverified. Short context (fewer than 10 cycles) affects only 10 of 1,215 cutoffs.
+- **Limits.** One subset, simulated data, one HI and threshold fixed in advance, one run per model, Moirai outside its declared dependency versions.
+
+## Day 3 · Complete · 2026-12-12
+
+Day 3 added five observation studies on FD001 and FD003 while the Day 2 selection (GRU, ADR 008) and the FD001 official test stayed as they were; the FD003 official test is unopened. The CNN's weakness was not the BatchNorm padding bug (ADR 009; `cnn_v2` 25.96 against 26.10), the Transformer is 5th at 20.49 and PatchTST was too slow to run (ADR 010), the GRU's conformal intervals reach their nominal coverage on FD001 (80.8% and 90.8% in CV, 91.0% on the test) but cover only 61% and 69% on FD003 (ADR 011 and 012), the FD001 models lose 7.7 to 77.7 RMSE cycles on FD003 (ADR 012), and zero-shot foundation models through a health index, as designed in advance, do not even beat a straight line and rank 23 to 27 of 27 (ADR 013). Open questions for later days: tuning (Day 6), a better HI and failure threshold for the foundation models, why the trees transfer best, and the official FD003 evaluation.
