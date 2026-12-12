@@ -24,7 +24,7 @@ from aeropredict.features.engineering import EngineFeatures
 from aeropredict.models.baseline import MODEL_NAMES, make_regressor, predict_nonnegative
 
 LOGGER = logging.getLogger(__name__)
-DEEP_MODELS = ("mlp", "lstm", "gru", "cnn")
+DEEP_MODELS = ("mlp", "lstm", "gru", "cnn", "cnn_v2")
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
 CANDIDATE = ["model", "feature_mode", "target"]

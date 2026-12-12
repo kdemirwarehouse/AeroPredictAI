@@ -79,6 +79,7 @@ class DeepConfig:
             "lstm": {"hidden": 64, "layers": 2, "dropout": 0.2},
             "gru": {"hidden": 64, "layers": 2, "dropout": 0.2},
             "cnn": {"channels": [32, 64, 64], "kernel": 5, "dropout": 0.2},
+            "cnn_v2": {"channels": [32, 64, 64], "kernel": 5, "dropout": 0.2},
         }
     )
 

@@ -93,3 +93,46 @@
 - **Trade-offs**. The 5% PHM tolerance and the complexity order are judgement calls. Paired intervals reflect engine sampling, not refit variance. The fixed epoch count comes from an 85% fitting split and is applied to 100% of the engines.
 - **Status**. Accepted.
 
+
+## ADR 009 · CNN diagnosis
+
+- **Context**. The Day 2 1D-CNN ranks 10th in CV (main RMSE 26.10; all-RUL fold RMSE 36.6 against 29.3 GRU, 29.1 LSTM, 30.5 MLP) and last on the official test. Hyperparameters are frozen (ADR 007) and are not tuned here. This ADR looks for an implementation defect only. Evidence comes from `scripts/diagnose_cnn.py` (repeat 0, fold 0, chosen before running; training engines only, official test unopened) and the saved `cv_metrics.csv` and `cv_bands.csv`.
+- **Status**. Accepted. The diagnosis (committed of the Day 3 branch) was written before any code change; the outcome section was added after the `cnn_v2` run.
+
+### Hypotheses and results
+
+| # | Hypothesis | Test | Result |
+| --- | --- | --- | --- |
+| H1 | BatchNorm statistics are contaminated by padded steps | Compare per-layer BN statistics over all steps with statistics over real steps only | **Confirmed, but small.** 14.4% of training windows (7.2% of steps) contain padding. On ordinary batches the mean shift is 0.04 std and the variance ratio 0.95. Only on a batch made of padded windows (50% padding) does it reach 0.26 std and 0.61. Padded positions are masked after each block but still enter BN's mean and variance, which breaks the documented invariant that padded steps contribute nothing |
+| H2 | BN behaves differently in train and eval mode | Same batch in `eval()`, with batch-statistics BN, and in full `train()` | **Not a defect.** Repeated `eval()` predictions are identical (maximum difference 0.0 cycles on 2,048 training windows and on the 100 cutoffs). Eval versus batch-statistics BN differs by 1.4 cycles on training windows and 5.6 on the 100 validation cutoffs, whose batch statistics differ from the training running statistics because cutoffs are spread over the whole life. This is expected BN behaviour |
+| H3 | Masked pooling is wrong | Overwrite padded values with random N(0, 50²) noise and compare outputs | **Eliminated.** Maximum output change 0.0 cycles. The pooled mean divides by the real step count |
+| H4 | Axes are swapped | Hook on the first Conv1d | **Eliminated.** Input shape (64, 15, 30) is (batch, sensors, time), as required |
+| H5 | Early stopping fires too early or the model is under-trained | Epoch statistics from `cv_metrics.csv`; one fold with a patience that cannot trigger (40 epochs) | **Eliminated as the cause.** CNN stops after 20.5 epochs on average (best 14.5; MLP 26.5/20.9, LSTM 32.5/27.2, GRU 30.7/24.8) and its best epoch is 4 or 5 in two of the 15 folds. Its early-stopping curve is noisy (mean epoch-to-epoch jump 2.6 cycles against 0.8 MLP and 0.5 LSTM). In the diagnosis fold, training 40 epochs gives early-stopping RMSE 20.1 against 21.4, and fold RMSE 32.6 against 33.4, so longer training does not close the gap |
+| H6 | The error is systematic (early or late) | RUL-band bias from `cv_bands.csv` | **Observed.** Bias in cycles (CNN / GRU): 0–25: +5.6 / +1.0, 25–50: +16.7 / +4.3, 100–150: −20.9 / −14.9, 150+: −59.7 / −53.9. RMSE at 0–25 is 17.0 against 5.2 and at 25–50 28.7 against 12.4. The CNN predicts too late close to failure and too early far from it, so it compresses toward the middle of the range |
+
+### Fit versus generalisation (diagnosis fold)
+
+| Model | Training RMSE (eval mode) | Early-stopping engines RMSE | Cutoff RMSE (all RUL) |
+| --- | ---: | ---: | ---: |
+| CNN | 6.0 | 21.4 | 33.4 |
+| MLP | 9.7 | 15.7 | 25.7 |
+| LSTM | 9.8 | 11.7 | 27.9 |
+
+The CNN fits its training windows best and generalises worst: it overfits, it is not under-trained. No tested defect explains a 10-cycle generalisation gap. The most plausible reading is that the fixed design (no temporal position in the pooled summary, global average over 30 steps) generalises poorly to unseen engines, which would be a hyperparameter and architecture question for Day 6, not a bug.
+
+### Conclusion and plan
+
+Only H1 is a real implementation defect, and it is small, so it is unlikely to explain the whole gap. It violates the model's own stated invariant, so correcting it is a correctness change independent of any score. The plan is a model `cnn_v2` that computes BatchNorm statistics over real steps only (masked BatchNorm), leaves channels, kernel, dropout, learning rate, batch size and epochs unchanged, keeps `cnn` and its predictions, and runs the full protocol once. If `cnn_v2` stays far behind, the conclusion is that this CNN does not fit these data with these settings.
+
+- **Correction**. A first version of the check ran train-mode passes on the live network, which updated its BatchNorm running statistics and produced a spurious 0.77-cycle difference between two eval calls; I wrongly called it float noise. The script now runs train-mode passes on copies.
+- **Limits**. One fold and one seed for the mechanism checks; the saved tables cover all 15 folds. The diagnosis uses all-RUL fold RMSE for the model comparison, whereas the card ranks on RUL ≤ 150. Whether average pooling is the cause was not tested because that would change the architecture.
+
+### Outcome of the fix
+
+- **Change**. `cnn_v2` (`MaskedCNNv2`, `MaskedBatchNorm1d` in `deep/models.py`) normalises with mean and variance over real steps only, in training and in the running statistics. Channels (32/64/64), kernel 5, dropout 0.2, learning rate, weight decay, batch size, epochs, patience, and stride are identical to `cnn` (`deep.models.cnn_v2` repeats the `cnn` values, and a test asserts they match). The reason is correctness (H1 broke the stated invariant), not a score. `cnn` and its predictions are kept.
+- **Full protocol** (15 folds, same cutoffs, `evaluate_cv.py --models cnn_v2`, about 3 min; the official test was not opened). Main RMSE (true RUL ≤ 150): **cnn_v2 25.96 ± 1.74** [24.44, 27.69] against **cnn 26.10 ± 1.84** [24.63, 27.82]. Fold-level all-RUL RMSE: 36.32 against 36.56. In the 15 folds the paired fold difference is −0.24 ± 1.39 and cnn_v2 is better in 8. Epochs: 18.7 (best 12.7) against 20.5 (best 14.5). Band bias is unchanged: 25–50 +18.8 against +16.7, 150+ −59.3 against −59.7.
+- **Rank**. cnn_v2 is 10th and cnn 11th of 17 candidates (GRU 17.33, LSTM 17.92, MLP 18.43 lead), with ΔRMSE vs best +8.62 and +8.77. cnn_v2 is not distinguishable from cnn, and neither is close to the leaders.
+- **Conclusion**. The defect in H1 was real but is not why the CNN trails: fixing it moves the score by 0.14 cycles, which is inside the noise. Diagnosis points to overfitting and a noisy early-stopping curve under these fixed settings (training RMSE 6.0 against 21.4 on held-out engines). **This CNN, with these fixed settings, does not fit these data well.** Whether global average pooling, kernel size, depth, regularisation, or a different normalisation helps is a Day 6 tuning question. No such change was tried here.
+- **Selection unchanged**. ADR 008 (GRU) is frozen and the official test stays unopened. `cnn_v2` is not in `COMPLEXITY_ORDER` in `evaluation/selection.py`, so rerunning `select_model.py` on the updated card would need that tuple extended first; it was deliberately left alone.
+- **Limits**. Mechanism checks come from one fold and one seed. `cnn_v2` has one seed per fold, so differences of a few tenths of a cycle cannot be resolved. The checks do not cover pooling, depth, or receptive field.
+

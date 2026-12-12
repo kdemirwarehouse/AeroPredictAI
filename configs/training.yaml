@@ -50,3 +50,5 @@ deep:
     lstm: {hidden: 64, layers: 2, dropout: 0.2}
     gru: {hidden: 64, layers: 2, dropout: 0.2}
     cnn: {channels: [32, 64, 64], kernel: 5, dropout: 0.2}
+    # Same settings as cnn; only BatchNorm statistics are masked (ADR 009).
+    cnn_v2: {channels: [32, 64, 64], kernel: 5, dropout: 0.2}
