@@ -160,7 +160,109 @@ class MaskedCNNv2(nn.Module):
         return self.head(pooled).squeeze(-1)
 
 
-ARCHITECTURES = ("mlp", "lstm", "gru", "cnn", "cnn_v2")
+def _encoder(d_model: int, heads: int, layers: int, feedforward: int, dropout: float) -> nn.Module:
+    """Pre-norm Transformer encoder with GELU. Nested tensors are off so train and eval agree."""
+    layer = nn.TransformerEncoderLayer(
+        d_model,
+        heads,
+        feedforward,
+        dropout,
+        activation="gelu",
+        batch_first=True,
+        norm_first=True,
+    )
+    return nn.TransformerEncoder(
+        layer, layers, norm=nn.LayerNorm(d_model), enable_nested_tensor=False
+    )
+
+
+def _masked_mean(tokens: torch.Tensor, real: torch.Tensor) -> torch.Tensor:
+    """Average ``tokens`` (batch, steps, dim) over steps where ``real`` (batch, steps) is True."""
+    weight = real[:, :, None].to(tokens.dtype)
+    return (tokens * weight).sum(dim=1) / weight.sum(dim=1).clamp(min=1.0)
+
+
+class TransformerRegressor(nn.Module):
+    """Vanilla Transformer encoder over the window's time steps (ADR 010).
+
+    Padded steps are zeroed, excluded as attention keys, and left out of the masked mean
+    pooling, so their values cannot change the output. Positions index the window, so the
+    last real step is always at position ``window - 1``.
+    """
+
+    def __init__(
+        self,
+        window: int,
+        features: int,
+        d_model: int,
+        heads: int,
+        layers: int,
+        feedforward: int,
+        dropout: float,
+    ) -> None:
+        super().__init__()
+        self.embed = nn.Linear(features, d_model)
+        self.position = nn.Parameter(torch.zeros(1, window, d_model))
+        nn.init.trunc_normal_(self.position, std=0.02)
+        self.encoder = _encoder(d_model, heads, layers, feedforward, dropout)
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(d_model, 1))
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """Return a (batch,) tensor of RUL divided by the training cap."""
+        tokens = self.embed(x * mask[:, :, None].to(x.dtype)) + self.position
+        encoded = self.encoder(tokens, src_key_padding_mask=~mask)
+        return self.head(_masked_mean(encoded, mask)).squeeze(-1)
+
+
+class PatchTST(nn.Module):
+    """Channel-independent PatchTST-style model (ADR 010).
+
+    Every sensor is its own series, cut into patches of ``patch_len`` steps with ``stride``.
+    One encoder with shared weights processes all sensors (folded into the batch axis). A patch
+    is masked when all its steps are padding. Each sensor's tokens are averaged over real patches
+    and the sensor representations are concatenated before the regression head.
+    """
+
+    def __init__(
+        self,
+        window: int,
+        features: int,
+        patch_len: int,
+        stride: int,
+        d_model: int,
+        heads: int,
+        layers: int,
+        feedforward: int,
+        dropout: float,
+    ) -> None:
+        super().__init__()
+        if window < patch_len:
+            raise ValueError("window must be at least patch_len")
+        self.patch_len, self.stride, self.features = patch_len, stride, features
+        # Leading steps that no patch covers are dropped, so the newest step is always covered
+        # (zero for the production window of 30 steps).
+        self.skipped = (window - patch_len) % stride
+        self.n_patches = (window - patch_len) // stride + 1
+        self.embed = nn.Linear(patch_len, d_model)
+        self.position = nn.Parameter(torch.zeros(1, self.n_patches, d_model))
+        nn.init.trunc_normal_(self.position, std=0.02)
+        self.encoder = _encoder(d_model, heads, layers, feedforward, dropout)
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(features * d_model, 1))
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """Return a (batch,) tensor of RUL divided by the training cap."""
+        batch = x.shape[0]
+        series = (x * mask[:, :, None].to(x.dtype)).transpose(1, 2)[:, :, self.skipped :]
+        patches = series.unfold(2, self.patch_len, self.stride)  # (batch, sensors, patches, len)
+        real = mask[:, self.skipped :].unfold(1, self.patch_len, self.stride).any(dim=2)
+        tokens = self.embed(patches.reshape(batch * self.features, self.n_patches, -1))
+        real = real.repeat_interleave(self.features, dim=0)
+        encoded = self.encoder(tokens + self.position, src_key_padding_mask=~real)
+        pooled = _masked_mean(encoded, real).reshape(batch, -1)  # sensors concatenated
+        return self.head(pooled).squeeze(-1)
+
+
+ARCHITECTURES = ("mlp", "lstm", "gru", "cnn", "cnn_v2", "transformer", "patchtst")
 
 
 def build_network(name: str, window: int, features: int, params: dict[str, Any]) -> nn.Module:
@@ -175,6 +277,28 @@ def build_network(name: str, window: int, features: int, params: dict[str, Any])
         return MaskedCNN(features, list(params["channels"]), params["kernel"], params["dropout"])
     if name == "cnn_v2":
         return MaskedCNNv2(features, list(params["channels"]), params["kernel"], params["dropout"])
+    if name == "transformer":
+        return TransformerRegressor(
+            window,
+            features,
+            params["d_model"],
+            params["heads"],
+            params["layers"],
+            params["feedforward"],
+            params["dropout"],
+        )
+    if name == "patchtst":
+        return PatchTST(
+            window,
+            features,
+            params["patch_len"],
+            params["stride"],
+            params["d_model"],
+            params["heads"],
+            params["layers"],
+            params["feedforward"],
+            params["dropout"],
+        )
     raise ValueError(f"Unknown deep architecture {name!r}; expected one of {list(ARCHITECTURES)}")
 
 

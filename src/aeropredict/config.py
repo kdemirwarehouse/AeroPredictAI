@@ -80,6 +80,22 @@ class DeepConfig:
             "gru": {"hidden": 64, "layers": 2, "dropout": 0.2},
             "cnn": {"channels": [32, 64, 64], "kernel": 5, "dropout": 0.2},
             "cnn_v2": {"channels": [32, 64, 64], "kernel": 5, "dropout": 0.2},
+            "transformer": {
+                "d_model": 64,
+                "heads": 4,
+                "layers": 2,
+                "feedforward": 128,
+                "dropout": 0.1,
+            },
+            "patchtst": {
+                "patch_len": 6,
+                "stride": 3,
+                "d_model": 64,
+                "heads": 4,
+                "layers": 2,
+                "feedforward": 128,
+                "dropout": 0.1,
+            },
         }
     )
 
