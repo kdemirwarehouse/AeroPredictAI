@@ -4,6 +4,7 @@ Runs small checks on one CV fold (default repeat 0, fold 0) and reads the saved 
 official NASA test files are never opened. Writes ``cnn_diagnosis.json`` to the metrics folder.
 """
 
+import copy
 import dataclasses
 import json
 from pathlib import Path
@@ -64,21 +65,19 @@ def conv_input_shape(model: DeepRegressor, windows, mask) -> list[int]:
 
 
 def train_eval_gap(model: DeepRegressor, windows, mask, cap: float) -> dict[str, float]:
-    """Compare eval-mode output with train-mode outputs on the same batch (cycles)."""
-    net = model.network_
+    """Compare eval-mode output with train-mode outputs on the same batch (cycles).
+
+    Train-mode passes update BatchNorm running statistics, so they run on copies of the network.
+    """
+    net = model.network_.eval()
     with torch.no_grad():
-        net.eval()
-        base = net(windows, mask)
-        net.eval()
-        net.train()  # BatchNorm batch statistics and dropout both active
-        full = net(windows, mask)
-        net.eval()
-        for module in net.modules():  # BatchNorm batch statistics only, dropout off
+        base, again = net(windows, mask), net(windows, mask)
+        full = copy.deepcopy(net).train()(windows, mask)  # batch statistics and dropout
+        batch_stats = copy.deepcopy(net)
+        for module in batch_stats.modules():  # BatchNorm batch statistics only, dropout off
             if isinstance(module, torch.nn.BatchNorm1d):
                 module.train()
-        bn_only = net(windows, mask)
-        net.eval()
-        again = net(windows, mask)
+        bn_only = batch_stats(windows, mask)
     return {
         "eval_vs_train_mode_mean_abs_cycles": float((base - full).abs().mean() * cap),
         "eval_vs_batchnorm_batch_stats_mean_abs_cycles": float((base - bn_only).abs().mean() * cap),
