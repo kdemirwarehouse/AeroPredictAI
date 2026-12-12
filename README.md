@@ -158,6 +158,10 @@ Run order: `python scripts/evaluate_cv.py`, `python scripts/select_model.py`, `p
 
 The GRU's point estimate comes with a conformal interval (ADR 011): residuals from the other folds of the same repeat calibrate each fold's engines (cross-conformal), so no calibration engine is the target. Three methods were compared on the GRU in CV and the symmetric one (M1, about ±29 cycles at 90%) was selected by a rule fixed beforehand. On the official test, 90% intervals covered 91.0% of the 100 endpoints (80% intervals: 85.0%), with mean widths of 56.7 and 44.2 cycles; 4.0% of engines failed sooner than the lower bound at the 90% level, all in the 30-80 RUL band, which is under-covered (80%). Intervals are calibrated for true RUL up to 150 and are wide near failure (mean width 47 cycles at RUL below 30). Use `load_deep_bundle(path).predict_interval(observations, level)`; figures come from `python scripts/generate_figures.py --stage conformal`. Details are in the [decision record](docs/DECISIONS.md).
 
+## Transfer to FD003
+
+Models trained on FD001 (one fault type) were scored on the FD003 training engines (two fault modes) at the same cutoffs as an in-domain cross-validation, with sensor selection and scaling kept from FD001 (ADR 012). The FD003 official test was not used. RMSE at true RUL up to 150 rose from 17.8-18.9 in-domain to 26.4 (XGBoost), 35.2 (GRU), 36.4 (LSTM), and 95.6 (MLP): penalties of +7.7, +17.4, +18.0, and +77.7 cycles, all with 95% intervals above 0. Models predict failure too late near the end of life (GRU bias +33 cycles at RUL 0-30). The loss sits in one group of 43 longer-lived engines found by unsupervised clustering (the other 57 transfer without loss); the clusters are exploratory and not fault types. FD001-calibrated 90% prediction intervals covered only 69% of the GRU's transfer predictions. See [decision record](docs/DECISIONS.md) and `python scripts/evaluate_transfer.py`.
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)

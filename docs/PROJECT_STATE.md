@@ -150,3 +150,21 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 - **Use**: `load_deep_bundle(...).predict_interval(observations, level)` reads `day2_selected_conformal.json` next to the bundle. Figures: `generate_figures.py --stage conformal`.
 - **Limits**: calibration comes from fold models while the test uses the final three-seed model, OOF cutoffs differ in distribution from the test, 100 test engines give about ±3 points of coverage uncertainty, and coverage is marginal, not per band.
 
+## Day 3 · FD001 to FD003 transfer · 2026-12-12
+
+[ADR 012](DECISIONS.md), written before any code. Models fitted on FD001 (Day 2 settings, sensor selection and scaling unchanged) were scored on the FD003 training engines at the protocol cutoffs and compared with in-domain FD003 CV on the same cutoffs. The FD003 official test was not used. Outputs are in `artifacts/metrics/FD003/` (`transfer_card.{json,md}`, `transfer_predictions.csv`).
+
+| Family | In-domain RMSE | Transfer RMSE | Penalty [95% CI] |
+| --- | ---: | ---: | --- |
+| XGBoost temporal | 18.62 | 26.40 | +7.68 [+4.99, +10.38] |
+| MLP | 18.91 | 95.55 | +77.67 [+60.09, +96.06] |
+| GRU | 17.84 | 35.24 | +17.37 [+13.08, +21.16] |
+| LSTM | 18.49 | 36.43 | +17.96 [+13.84, +21.70] |
+
+- **Dangerous direction**: under transfer all models predict failure too late near the end of life (bias at true RUL 0-30: XGBoost +15, GRU +33, LSTM +33, MLP +77 cycles; in-domain +1 to +2).
+- **Inferred clusters** (exploratory, silhouette 0.39, not fault types): the 57 engines of cluster A transfer without loss (penalties about 0); the 43 longer-lived engines of cluster B carry the loss (GRU +35.1, XGBoost +19.7).
+- **Sensor shift**: sensors 6, 7, 12, 15, 20, 21 move by 1 to 10 FD001 standard deviations (sensor 6 is near-constant in FD001). Neutralising sensor 6 alone does not repair the transfer.
+- **Conformal shift** (FD001 M1, GRU): 80% and 90% intervals cover 61.0% and 69.2%, with 27.7% and 24.2% of cutoffs below the lower bound. The guarantee does not hold under this shift.
+- **Time**: in-domain FD003 full CV fitted LSTM 1,352 s, GRU 1,154 s, MLP 25 s; transfer 266 s.
+- **Limits**: one source/target pair, simulated data, fold models with fewer engines than the transfer models (penalty probably understated), exploratory clusters. Figures: `generate_figures.py --subset FD003 --stage transfer`.
+
