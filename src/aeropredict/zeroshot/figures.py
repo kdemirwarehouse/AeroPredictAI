@@ -64,12 +64,14 @@ def generate_zeroshot_figures(data: DataConfig, config: TrainingConfig) -> list[
             axis.axvline(failure, color="#14283C", lw=1.5, label="True failure")
             axis.axvline(cutoff, color="#7B8A99", ls=":", lw=1.2)
             axis.set(
-                title=f"Engine {unit} · cutoff {cutoff} · true RUL {failure - cutoff} · "
+                title=f"Engine {unit} · cutoff {cutoff} · true RUL {failure - cutoff}\n"
                 f"predicted {int(result['rul'][0])} "
                 f"[{int(result['rul_lo'][0])}, {int(result['rul_hi'][0])}]",
                 xlabel="Cycle",
                 xlim=(0, min(failure + 60, cutoff + HORIZON)),
             )
+            axis.title.set_fontsize(10)
+            axis.title.set_fontsize(10)
             axis.grid(axis="y")
         axes[0].set_ylabel("Health index")
         axes[0].legend(loc="lower left", fontsize=8)
