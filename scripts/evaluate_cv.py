@@ -12,7 +12,7 @@ from aeropredict.config import (
     load_training_config,
 )
 from aeropredict.evaluation.benchmark import make_benchmark_card
-from aeropredict.evaluation.cross_validation import DEEP_MODELS, run_cv
+from aeropredict.evaluation.cross_validation import DEEP_MODELS, ZS_MODELS, run_cv
 from aeropredict.models.baseline import MODEL_NAMES
 from aeropredict.utils.logger import configure_logging
 
@@ -30,7 +30,7 @@ def main() -> None:
     parser.add_argument(
         "--models",
         nargs="+",
-        choices=(*MODEL_NAMES, *DEEP_MODELS),
+        choices=(*MODEL_NAMES, *DEEP_MODELS, *ZS_MODELS),
         default=list(MODEL_NAMES),
         help="Models to run (default: the baselines). Results are merged into saved tables.",
     )
@@ -45,7 +45,7 @@ def main() -> None:
         help="Rebuild the benchmark card from saved cv_predictions without rerunning CV",
     )
     args = parser.parse_args()
-    if args.quick and set(args.models) - set(DEEP_MODELS):
+    if args.quick and set(args.models) - set(DEEP_MODELS) - set(ZS_MODELS):
         parser.error("--quick would overwrite full baseline results; use it with deep models only")
     data = load_data_config(args.subset)
     config = load_training_config()

@@ -23,6 +23,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "nbformat>=5.10,<6", "nbclient>=0.10,<1", "ipykernel>=6.29,<8", "jupyterlab>=4,<5"]
 dl = ["torch>=2.4"]
+# Informational: zero-shot foundation models (ADR 013). Install in a separate .venv-fm; the
+# uni2ts pins on torch, numpy, pandas, and scipy are overridden (see README).
+fm = ["torch>=2.7", "chronos-forecasting>=3", "timesfm[torch]>=2.0", "uni2ts>=2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
