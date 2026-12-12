@@ -140,3 +140,13 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
   The transformer loses mostly near failure: it predicts late in the two lower bands and about as early as the others in the top one.
 - **Training versus early-stopping error** (fold 0, eval mode, cycles): transformer 10.3 → 15.8 (gap 5.5), MLP 9.7 → 15.7 (6.1), GRU 12.6 → 13.3 (0.7), CNN 6.0 → 21.4 (15.4, ADR 009). So the transformer has a moderate generalisation gap like the MLP and none of the CNN's overfitting; it also has a smooth curve (mean epoch jump 0.78 cycles, CNN 2.6). It stops early (17.6 epochs on average, best 11.6, against 30.7 / 24.8 for the GRU) and is not as accurate on training windows as on the recurrent ones, which suggests slow learning under shared settings rather than memorisation. One fold and one seed.
 - **Training time**: transformer 61 s per fold, 918 s in total (GRU 2,848 s, LSTM 902 s, MLP 18 s). PatchTST about 540 s per fold.
+
+## Day 3 · Conformal prediction intervals · 2026-12-12
+
+[ADR 011](DECISIONS.md), written before any code. `evaluation/conformal.py` implements cross-conformal intervals from the saved OOF predictions (no refit): calibration residuals come from the other folds of the same repeat, each engine has equal weight, and quantiles use the (n+1) finite-sample rule. Methods: M1 symmetric, M2 asymmetric, M3 Mondrian (buckets of the predicted RUL: 0–40, 40–80, 80–125, 125+). `python scripts/evaluate_conformal.py` writes `conformal_cv.{json,md}` and `conformal_selection.json`.
+
+- **CV, GRU (15 folds, true RUL ≤ 150)**: M1 coverage 80.8% / 90.8% at the 80% / 90% levels, width 44.4 / 58.3, dangerous side 8.4% / 3.6%. M2: 82.0% / 91.7%, widths 46.0 / 61.3. M3: 86.0% / 94.8% (over-covers, ineligible). **M1 symmetric was selected** by the pre-set rule (coverage within ±2 points at both levels, then the narrowest 0–80 width). LSTM, MLP, and XGBoost reach the same coverage with wider intervals (90% widths 60.4, 61.8, 65.0 against 58.3 for GRU).
+- **Official test (once, GRU, M1)**: coverage 85.0% at 80% and 91.0% at 90%, widths 44.2 and 56.7, dangerous side 7.0% and 4.0%. The 30–80 band is under-covered (80.0% at 90%) and holds every dangerous-side miss at 90%. Near failure (RUL below 30) the mean width is still 47 cycles.
+- **Use**: `load_deep_bundle(...).predict_interval(observations, level)` reads `day2_selected_conformal.json` next to the bundle. Figures: `generate_figures.py --stage conformal`.
+- **Limits**: calibration comes from fold models while the test uses the final three-seed model, OOF cutoffs differ in distribution from the test, 100 test engines give about ±3 points of coverage uncertainty, and coverage is marginal, not per band.
+
