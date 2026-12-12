@@ -200,7 +200,13 @@ def error_by_rul_band(predictions: pd.DataFrame) -> pd.DataFrame:
 
 
 def save_table(table: pd.DataFrame, stem: Path) -> Path:
-    """Write Parquet when an engine is installed, otherwise CSV; return the written path."""
+    """Write Parquet when an engine is installed, otherwise CSV; return the written path.
+
+    An existing CSV stays CSV, so environments with and without pyarrow share one file.
+    """
+    if stem.with_suffix(".csv").is_file():
+        table.to_csv(stem.with_suffix(".csv"), index=False)
+        return stem.with_suffix(".csv")
     try:
         path = stem.with_suffix(".parquet")
         table.to_parquet(path, index=False)
