@@ -97,7 +97,70 @@ class MaskedCNN(nn.Module):
         return self.head(pooled).squeeze(-1)
 
 
-ARCHITECTURES = ("mlp", "lstm", "gru", "cnn")
+class MaskedBatchNorm1d(nn.Module):
+    """BatchNorm over (batch, time) positions that counts only real (unmasked) steps.
+
+    ``nn.BatchNorm1d`` pools every position, so zeroed padding shifts the mean and shrinks the
+    variance in training and pollutes the running statistics used in evaluation. Here the batch
+    mean and variance, and so the running averages, come from real steps only. Evaluation mode
+    uses the running statistics and is deterministic.
+    """
+
+    def __init__(self, channels: int, momentum: float = 0.1, eps: float = 1e-5) -> None:
+        super().__init__()
+        self.momentum, self.eps = momentum, eps
+        self.weight = nn.Parameter(torch.ones(channels))
+        self.bias = nn.Parameter(torch.zeros(channels))
+        self.register_buffer("running_mean", torch.zeros(channels))
+        self.register_buffer("running_var", torch.ones(channels))
+
+    def forward(self, x: torch.Tensor, keep: torch.Tensor) -> torch.Tensor:
+        """Normalise ``x`` (batch, channels, time) using ``keep`` (batch, 1, time) as 0/1 weights."""
+        if self.training:
+            count = keep.sum().clamp(min=1.0)
+            mean = (x * keep).sum(dim=(0, 2)) / count
+            centred = (x - mean[None, :, None]) * keep
+            var = centred.pow(2).sum(dim=(0, 2)) / count
+            with torch.no_grad():
+                unbiased = var * count / (count - 1.0).clamp(min=1.0)
+                self.running_mean.lerp_(mean, self.momentum)
+                self.running_var.lerp_(unbiased, self.momentum)
+        else:
+            mean, var = self.running_mean, self.running_var
+        scaled = (x - mean[None, :, None]) / torch.sqrt(var[None, :, None] + self.eps)
+        return scaled * self.weight[None, :, None] + self.bias[None, :, None]
+
+
+class MaskedCNNv2(nn.Module):
+    """``MaskedCNN`` with BatchNorm statistics computed over real steps only (ADR 009).
+
+    The channels, kernel, activation order, dropout, and masked pooling are those of ``cnn``.
+    Only the normalisation changes, so padded steps affect neither the activations nor any
+    normalisation statistic.
+    """
+
+    def __init__(self, features: int, channels: list[int], kernel: int, dropout: float) -> None:
+        super().__init__()
+        self.convs = nn.ModuleList()
+        self.norms = nn.ModuleList()
+        width = features
+        for size in channels:
+            self.convs.append(nn.Conv1d(width, size, kernel, padding=kernel // 2))
+            self.norms.append(MaskedBatchNorm1d(size))
+            width = size
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(width, 1))
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """Return a (batch,) tensor of RUL divided by the training cap."""
+        keep = mask[:, None, :].to(x.dtype)
+        hidden = x.transpose(1, 2) * keep  # (batch, sensors, time), as Conv1d expects
+        for conv, norm in zip(self.convs, self.norms, strict=True):
+            hidden = norm(torch.relu(conv(hidden)), keep) * keep
+        pooled = hidden.sum(dim=2) / keep.sum(dim=2).clamp(min=1.0)
+        return self.head(pooled).squeeze(-1)
+
+
+ARCHITECTURES = ("mlp", "lstm", "gru", "cnn", "cnn_v2")
 
 
 def build_network(name: str, window: int, features: int, params: dict[str, Any]) -> nn.Module:
@@ -110,6 +173,8 @@ def build_network(name: str, window: int, features: int, params: dict[str, Any])
         )
     if name == "cnn":
         return MaskedCNN(features, list(params["channels"]), params["kernel"], params["dropout"])
+    if name == "cnn_v2":
+        return MaskedCNNv2(features, list(params["channels"]), params["kernel"], params["dropout"])
     raise ValueError(f"Unknown deep architecture {name!r}; expected one of {list(ARCHITECTURES)}")
 
 
