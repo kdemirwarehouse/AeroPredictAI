@@ -99,7 +99,7 @@ def bundle_predictor(family: str, path: Path) -> TransferPredictor:
     from aeropredict.deep.bundle import load_deep_bundle
 
     bundle = load_deep_bundle(path)
-    return TransferPredictor(family, bundle.predict, bundle.builder.state())
+    return TransferPredictor(family, bundle.predict, bundle.state["window_state"])
 
 
 def transfer_predictions(
