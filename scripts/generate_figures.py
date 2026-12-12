@@ -14,7 +14,16 @@ def main() -> None:
     parser = dataset_parser(__doc__)
     parser.add_argument(
         "--stage",
-        choices=("all", "eda", "evaluation", "benchmark", "final", "conformal", "transfer"),
+        choices=(
+            "all",
+            "eda",
+            "evaluation",
+            "benchmark",
+            "final",
+            "conformal",
+            "transfer",
+            "zeroshot",
+        ),
         default="all",
     )
     args = parser.parse_args()
@@ -35,6 +44,11 @@ def main() -> None:
         generate_conformal_figures(data)
     if args.stage == "transfer":
         generate_transfer_figures(data)
+    if args.stage == "zeroshot":
+        # Needs the optional foundation-model environment (.venv-fm); imported only here.
+        from aeropredict.zeroshot.figures import generate_zeroshot_figures
+
+        generate_zeroshot_figures(data, load_training_config())
 
 
 if __name__ == "__main__":

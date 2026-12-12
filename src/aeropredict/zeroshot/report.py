@@ -103,6 +103,38 @@ def summarize_hi(quality: pd.DataFrame) -> dict[str, dict[str, float]]:
     return out
 
 
+def oracle_table(data: DataConfig, config: TrainingConfig) -> dict[str, float]:
+    """Diagnostic ceiling: RUL read from the engine's own true future HI (not a candidate).
+
+    For every scored cutoff the observed smoothed HI after the cutoff stands in for a perfect
+    forecast; the first step at or below the threshold is the RUL, 200 if the observed HI never
+    gets there before failure. It shows how much error comes from the HI and threshold alone.
+    """
+    raw = load_observations(raw_paths(data.raw_dir, data.subset)[0])
+    train = add_training_rul(raw, config.rul_cap)
+    errors, never = [], []
+    for fold in protocol_folds(train, config):
+        index = HealthIndex().fit(fold.fitting, config)
+        series = index.transform(fold.validation)
+        by_unit = {int(u): g for u, g in series.groupby("unit_id")}
+        for unit, cycle, true in zip(
+            fold.endpoints["unit_id"], fold.endpoints["cycle"], fold.endpoints["rul"], strict=True
+        ):
+            future = by_unit[int(unit)]["hi"].to_numpy()[int(cycle) :]
+            crossed = np.flatnonzero(future <= index.threshold_)
+            estimate = crossed[0] + 1 if crossed.size else 200
+            if true <= config.protocol.selection_max_rul:
+                errors.append(estimate - true)
+                never.append(not crossed.size)
+    errors = np.asarray(errors, dtype=float)
+    return {
+        "rmse": float(np.sqrt(np.mean(errors**2))),
+        "bias": float(errors.mean()),
+        "share_never_crossing": float(np.mean(never)),
+        "cutoffs": len(errors),
+    }
+
+
 def conformal_reference(data: DataConfig) -> dict[str, float] | None:
     """GRU M1 symmetric 80% cross-conformal result (ADR 011) on true RUL <= 150, if saved."""
     saved = data.metrics_dir() / "conformal_cv.json"
@@ -123,6 +155,7 @@ def write_report(data: DataConfig, config: TrainingConfig) -> Path:
         "errors": error_table(predictions, max_rul).round(3).to_dict(orient="records"),
         "intervals": interval_table(predictions, max_rul).round(4).to_dict(orient="records"),
         "hi_quality": summarize_hi(quality),
+        "oracle_true_future_hi": oracle_table(data, config),
         "conformal_reference": conformal_reference(data),
         "max_rul": max_rul,
     }
