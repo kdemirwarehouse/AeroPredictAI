@@ -58,7 +58,7 @@ ADR 009 records the diagnosis. `python scripts/diagnose_cnn.py --subset FD001 [-
 
 ## Day 3 · Transformer baselines
 
-`transformer` and `patchtst` live in `deep/models.py` (ADR 010) and are in `DEEP_MODELS`; settings are in `deep.models`. `python scripts/evaluate_cv.py --subset FD001 --models transformer` takes about 15 min and its rows are in `cv_predictions` (main RMSE 20.49, 5th). `patchtst` has no CV rows: about 540 s per fold, so a full run is about 2 to 2.5 hours and needs approval (rule: over 45 minutes waits). Run it with `--models patchtst`, then `--card-only`. Neither model is in `COMPLEXITY_ORDER` (`selection.py`) or `DEEP` (`final.py`); extend them before rerunning selection or the final evaluation. The selection stays GRU and the official test is unopened. `scripts/diagnose_cnn.py --models transformer mlp gru` gives train versus early-stopping error for any deep model.
+`transformer` and `patchtst` live in `deep/models.py` (ADR 010) and are in `DEEP_MODELS`; settings are in `deep.models`. `python scripts/evaluate_cv.py --subset FD001 --models transformer` takes about 15 min and its rows are in `cv_predictions` (main RMSE 20.49, 5th). `patchtst` now has full CV rows (4th, main RMSE 18.85; ADR 010 addendum): about 500 s per fold and 2 hours for 15 folds. To rerun it use `--models patchtst`, then `--card-only`. Neither model is in `COMPLEXITY_ORDER` (`selection.py`) or `DEEP` (`final.py`); extend them before rerunning selection or the final evaluation. The selection stays GRU and the official test is unopened. `scripts/diagnose_cnn.py --models transformer mlp gru` gives train versus early-stopping error for any deep model.
 
 ## Day 3 · Conformal intervals
 
