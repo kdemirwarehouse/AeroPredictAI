@@ -650,3 +650,24 @@ Command: `python scripts/evaluate_sensor_faults.py --stage faults --models xgboo
 - **Risks stated in advance**. (1) ADR 017 found the sustained alarm a median of 42 cycles before failure, so many caps are expected to fall below 80 and be clipped at 80. The experiment would then be partly a "lower cap" test rather than an "individual cap" test, and the pre-analysis shows how large that part is. (2) Early-life windows are edge-padded, so some engines may alarm in the first cycles (ADR 017: 7 to 10% of first alarms came above RUL 125); the sustained rule reduces but does not remove this, and such engines would receive a cap of 200. (3) The threshold is an in-sample percentile, and the onset of one engine depends on the other fitting engines of the fold, so an engine's cap differs between folds. (4) Caps above 125 move the training target above the old plateau and the output scale is not bounded at 1.0. (5) One seed per fold; paired intervals reflect engine sampling, not refit variance.
 - **Alternatives**. A threshold on a smooth health index instead of a detector, a change-point model per engine, per-sensor onset, a learned cap, and different clip bounds. Not run.
 - **Status**. Accepted; the pre-analysis and results are recorded below once computed.
+
+### ADR 019 pre-analysis (recorded before any model was trained)
+
+Command: `python scripts/evaluate_onset.py --subset FD001 --stage caps` (the onset detector took 44 s for 15 folds; outputs `onset_caps_preanalysis.{json,md,csv}` and `onset_example_trajectories.csv`, local). The 15 folds' fitting engines give 1,200 (fold, engine) caps over the 100 training engines. No RUL model was trained and no setting above was changed after seeing these numbers.
+
+| Quantity | mean | median | 10th | 90th | min | max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| cap | 81.1 | 80 | 80 | 80 | 80 | 200 |
+| cap − 125 | −43.9 | −45 | −45 | −45 | −45 | +75 |
+| onset RUL before clipping | 44.4 | 41 | 27 | 63 | 18 | 282 |
+| onset cycle | 161.9 | 158 | 121 | 215 | 1 | 312 |
+| engine lifetime | 206.3 | 199 | 155 | 275 | 128 | 362 |
+
+- **Never alarmed: 0 of 1,200.** Every fitting engine has a sustained alarm, so the 125 fallback is never used in FD001.
+- **Clipped up to 80: 1,180 of 1,200 (98.3%).** The median onset RUL is 41 cycles, as ADR 017's median lead time of 42 predicted. Only 9 caps (0.8%) lie inside [80, 200] without clipping (all just above 80), and 11 (0.9%) are clipped down to 200. Those 11 come from engines whose alarm sustains from the first cycles (the earliest onset cycle is 1, edge-padded windows), the early-alarm risk named above.
+- **Histogram of the caps** (bins of 10 cycles from 80): 1,189 in [80, 90) and 11 in [190, 200]; every other bin is empty. The distribution is a spike at 80 with a few caps at 200, not a spread around 125.
+- **Distance from 125**: mean −43.9, median −45, 10th to 90th percentile −45 to −45.
+- **Cap against lifetime** (Spearman): 0.151 over all rows (p = 1.5e−7) and 0.188 on each engine's mean cap over folds (p = 0.062). Almost all of the cap is the clip, so the cap carries little information about lifetime.
+- **Stability**: the cap of an engine varies by 0.4 cycles (mean standard deviation) across folds, because it is nearly always 80.
+
+**Reading, before any training.** With the settings fixed in advance, the engine-specific cap is almost a uniform cap of 80: 98.3% of the training labels are exactly `min(true RUL, 80)`, the rest `min(true RUL, 200)`. The experiment will therefore mostly answer "does a cap of 80 beat a cap of 125?", and any difference from the fixed 125 cannot be attributed to individual onsets. The settings stay as pre-registered (the owner chose to continue unchanged); the results will be labelled accordingly and a uniform cap of 80 or a threshold that alarms earlier is a new experiment with its own ADR, not an edit of this one.
