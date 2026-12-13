@@ -10,8 +10,13 @@ from aeropredict.config import DataConfig, TrainingConfig
 from aeropredict.data.ingestion import load_observations, raw_paths
 from aeropredict.data.preprocessing import add_training_rul
 from aeropredict.evaluation.cross_validation import protocol_folds
-from aeropredict.zeroshot.evaluation import SHORT_CONTEXT, ZS_PREFIX
-from aeropredict.zeroshot.health_index import HealthIndex, hi_quality
+from aeropredict.zeroshot.evaluation import SHORT_CONTEXT, ZS2_PREFIX, ZS_PREFIX
+from aeropredict.zeroshot.health_index import (
+    THRESHOLD_QUANTILE_V1,
+    THRESHOLD_QUANTILE_V2,
+    HealthIndex,
+    hi_quality,
+)
 
 BANDS = (0, 30, 80, 150, 201)
 LABELS = ("0-30", "30-80", "80-150", "150+")
@@ -22,12 +27,12 @@ def _rmse(error: pd.Series) -> float:
     return float(np.sqrt(np.mean(np.square(error)))) if len(error) else float("nan")
 
 
-def load_predictions(data: DataConfig) -> pd.DataFrame:
-    """Return the saved zero-shot rows of ``cv_predictions`` (CSV or Parquet)."""
+def load_predictions(data: DataConfig, prefix: str = ZS_PREFIX) -> pd.DataFrame:
+    """Return the saved zero-shot rows of ``cv_predictions`` with ``prefix`` (CSV or Parquet)."""
     stem = data.metrics_dir() / "cv_predictions"
     path = next(p for p in (stem.with_suffix(".csv"), stem.with_suffix(".parquet")) if p.is_file())
     table = pd.read_csv(path) if path.suffix == ".csv" else pd.read_parquet(path)
-    return table.loc[table["model"].str.startswith(ZS_PREFIX)].copy()
+    return table.loc[table["model"].str.startswith(prefix)].copy()
 
 
 def error_table(predictions: pd.DataFrame, max_rul: int) -> pd.DataFrame:
@@ -73,13 +78,15 @@ def interval_table(predictions: pd.DataFrame, max_rul: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def hi_quality_table(data: DataConfig, config: TrainingConfig) -> pd.DataFrame:
+def hi_quality_table(
+    data: DataConfig, config: TrainingConfig, quantile: float = THRESHOLD_QUANTILE_V1
+) -> pd.DataFrame:
     """Threshold-crossing quality of the HI itself, without any forecast, in every fold."""
     raw = load_observations(raw_paths(data.raw_dir, data.subset)[0])
     train = add_training_rul(raw, config.rul_cap)
     rows = []
     for fold in protocol_folds(train, config):
-        index = HealthIndex().fit(fold.fitting, config)
+        index = HealthIndex(quantile).fit(fold.fitting, config)
         for part, frame in (("fitting", fold.fitting), ("validation", fold.validation)):
             quality = hi_quality(index.transform(frame), index.threshold_)
             rows.append(quality.assign(part=part, repeat=fold.repeat, fold=fold.fold).reset_index())
@@ -103,7 +110,9 @@ def summarize_hi(quality: pd.DataFrame) -> dict[str, dict[str, float]]:
     return out
 
 
-def oracle_table(data: DataConfig, config: TrainingConfig) -> dict[str, float]:
+def oracle_table(
+    data: DataConfig, config: TrainingConfig, quantile: float = THRESHOLD_QUANTILE_V1
+) -> dict[str, float]:
     """Diagnostic ceiling: RUL read from the engine's own true future HI (not a candidate).
 
     For every scored cutoff the observed smoothed HI after the cutoff stands in for a perfect
@@ -114,7 +123,7 @@ def oracle_table(data: DataConfig, config: TrainingConfig) -> dict[str, float]:
     train = add_training_rul(raw, config.rul_cap)
     errors, never = [], []
     for fold in protocol_folds(train, config):
-        index = HealthIndex().fit(fold.fitting, config)
+        index = HealthIndex(quantile).fit(fold.fitting, config)
         series = index.transform(fold.validation)
         by_unit = {int(u): g for u, g in series.groupby("unit_id")}
         for unit, cycle, true in zip(
@@ -146,19 +155,26 @@ def conformal_reference(data: DataConfig) -> dict[str, float] | None:
     return None
 
 
-def write_report(data: DataConfig, config: TrainingConfig) -> Path:
-    """Write ``zeroshot_report.json`` with the error, interval, and HI-quality tables."""
+def write_report(data: DataConfig, config: TrainingConfig, version: int = 1) -> Path:
+    """Write the error, interval, and HI-quality tables (``version`` 2 is ADR 014's threshold)."""
+    v2 = version == 2
+    prefix, quantile = (
+        (ZS2_PREFIX, THRESHOLD_QUANTILE_V2) if v2 else (ZS_PREFIX, THRESHOLD_QUANTILE_V1)
+    )
     max_rul = config.protocol.selection_max_rul
-    predictions = load_predictions(data)
-    quality = hi_quality_table(data, config)
+    predictions = load_predictions(data, prefix)
+    quality = hi_quality_table(data, config, quantile)
     report = {
         "errors": error_table(predictions, max_rul).round(3).to_dict(orient="records"),
         "intervals": interval_table(predictions, max_rul).round(4).to_dict(orient="records"),
         "hi_quality": summarize_hi(quality),
-        "oracle_true_future_hi": oracle_table(data, config),
+        "threshold_quantile": quantile,
+        "oracle_true_future_hi_v2" if v2 else "oracle_true_future_hi": oracle_table(
+            data, config, quantile
+        ),
         "conformal_reference": conformal_reference(data),
         "max_rul": max_rul,
     }
-    path = data.metrics_dir() / "zeroshot_report.json"
+    path = data.metrics_dir() / ("zeroshot_report_v2.json" if v2 else "zeroshot_report.json")
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return path
