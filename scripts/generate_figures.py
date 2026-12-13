@@ -26,6 +26,7 @@ def main() -> None:
             "zeroshot",
             "anomaly",
             "faults",
+            "onset",
         ),
         default="all",
     )
@@ -53,6 +54,10 @@ def main() -> None:
         from aeropredict.robustness.figures import generate_fault_figures
 
         print(*generate_fault_figures(data), sep="\n")
+    if args.stage == "onset":
+        from aeropredict.evaluation.onset_figures import generate_onset_figures
+
+        print(*generate_onset_figures(data), sep="\n")
     if args.stage == "zeroshot":
         # Needs the optional foundation-model environment (.venv-fm); imported only here.
         from aeropredict.zeroshot.figures import generate_zeroshot_figures
