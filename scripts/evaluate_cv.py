@@ -14,6 +14,8 @@ from aeropredict.config import (
 from aeropredict.evaluation.benchmark import make_benchmark_card
 from aeropredict.evaluation.cross_validation import (
     DEEP_MODELS,
+    LABEL_CAPS,
+    ONSET_MODELS,
     OPERATING_CONDITIONS,
     ZS2_MODELS,
     ZS_MODELS,
@@ -47,6 +49,12 @@ def main() -> None:
         help="normalized z-scores sensors within KMeans flight conditions (ADR 015, FD002/FD004)",
     )
     parser.add_argument(
+        "--label-cap",
+        choices=LABEL_CAPS,
+        default="fixed",
+        help="onset trains xgboost (temporal), mlp, and gru on engine-specific caps (ADR 019)",
+    )
+    parser.add_argument(
         "--quick",
         action="store_true",
         help="Run a single repeat (5 folds); only for deep models",
@@ -59,6 +67,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.quick and set(args.models) - set(DEEP_MODELS) - set(ZS_MODELS) - set(ZS2_MODELS):
         parser.error("--quick would overwrite full baseline results; use it with deep models only")
+    if args.label_cap == "onset" and set(args.models) - set(ONSET_MODELS):
+        parser.error(f"--label-cap onset supports --models {' '.join(ONSET_MODELS)} only")
     data = load_data_config(args.subset)
     config = load_training_config()
     if args.quick:
@@ -73,7 +83,7 @@ def main() -> None:
     if args.card_only:
         _write_card(data.metrics_dir(), config)
         return
-    results = run_cv(data, config, args.models, args.operating_conditions)
+    results = run_cv(data, config, args.models, args.operating_conditions, args.label_cap)
     logging.getLogger(__name__).info(
         "Completed CV",
         extra={"details": {"subset": data.subset, "protocol": config.protocol.name}},
