@@ -431,3 +431,24 @@ Computed with `python scripts/evaluate_conformal.py --subset FD001` from the sav
 - **The trade-off**. M4 is narrow near failure and wider for long-lived engines: the 80–150 width at 90% grows from 60.7 to 73.5 cycles, the overall width falls from 58.3 to 54.6, and the 80%-level 30–80 band is under-covered (72.1% against 80.4% for M1). At 90% the 0–30 band is now covered 90.6% of the time (M1: 100.0%, by being wide): the narrow interval is calibrated, not just short. Per-band coverage is closer to the target than M1's in the 80–150 band (91.8% against 88.0%) and equal at 30–80 (89.0% against 90.0%). Coverage is still marginal, and the per-fold spread of the 0–30 and 30–80 bands is large.
 - **Other models (information only)**. The same ordering holds for LSTM, MLP, and XGBoost at 90%: the 0–30 width falls from 48.8, 49.8, and 52.2 (M1) to 18.4, 19.6, and 21.7 (M4), with 0–30 coverage of 91.3%, 89.8%, and 92.3%.
 - **Next**. The official test is scored once with M4 for the GRU (`evaluate_conformal_test.py --method m4_normalized`), after this section is pushed. The calibration beside the bundle will carry the method name; the M1 calibration is kept in `day2_selected_conformal_m1.json`.
+
+### ADR 016 official test result (once, M4 normalized for the GRU)
+
+Run after the CV results and the selection were committed and pushed (`python scripts/evaluate_conformal_test.py --subset FD001 --method m4_normalized`; outputs `day4_conformal_test.json` and `day4_conformal_test_intervals.csv`; [test ledger](TEST_LEDGER.md) row 6). The calibration is the same as in ADR 011 (all 1,215 GRU OOF cutoffs with true RUL ≤ 150, equal engine weights), applied to the Day 2 three-seed GRU predictions of the 100 endpoints. The method was not changed afterwards. A synthetic-data alignment test for this path passed before the run.
+
+| Level | Method | Coverage | Mean width | Dangerous side | RUL 0–30 (25 engines) | RUL 30–80 (20) | RUL 80–150 (55) |
+| ---: | --- | ---: | ---: | ---: | --- | --- | --- |
+| 90% | M1 (ADR 011) | 91.0% | 56.7 | 4.0% | 100% / 47.3 | 80.0% | 90.9% |
+| 90% | **M4** | 92.0% | 53.9 | 2.0% | 100% / 17.4 | 75.0% | 94.5% |
+| 80% | M1 (ADR 011) | 85.0% | 44.2 | 7.0% | 100% | 70.0% | 83.6% |
+| 80% | **M4** | 84.0% | 43.1 | 5.0% | 88% / 13.9 | 60.0% | 90.9% |
+
+(Coverage / mean width where both are given; M1 band widths other than 0–30 at 90% were not recorded in ADR 011.) M4 width by band at 90%: 17.4 (0–30), 47.6 (30–80), 72.9 (80–150).
+
+- **Reading**. The goal is met on the test: for engines with true RUL below 30 the 90% interval shrinks from 47 to 17 cycles (63% narrower) and still covers all 25. Overall coverage (92.0% and 84.0%) is on target, within the roughly 3-point standard error of 100 engines.
+- **Where it still fails**. The 30–80 band is under-covered, and more so than with M1: 75.0% against 80.0% at 90% (15 of 20 engines; 2 engines are on the dangerous side in that band against 4 before, the other 3 misses are above the upper bound), and 60.0% against 70.0% at 80%. With 20 engines a difference of 5 points is one engine and is not significant, but the CV already showed the same weakness at 80% (72.1% against 80.4%), so the direction is not a surprise. The price of narrow near-failure intervals is wide ones for long-lived engines: 72.9 cycles at RUL 80–150 (CV: 73.5 against 60.7 for M1).
+- **Limits**. One method, one subset, 100 endpoints, calibration residuals from fold models and test predictions from the final three-seed model, calibration cutoffs uniform over RUL 5–150 while the test distribution differs, `c = 10` and four buckets fixed without tuning, and coverage that is marginal rather than conditional on the band. The test was opened a second time for conformal work; that is recorded in the ledger and the decision to open it followed the pre-registered rule, not the test.
+
+### ADR 016 final status
+
+M4 is the default interval method for the GRU bundle: `day2_selected_conformal.json` stores the method name `m4_normalized`, and the M1 calibration is kept as `day2_selected_conformal_m1.json`. `DeepBundle.predict_interval(observations, level, method=...)` accepts any method name over the stored residuals, so M1 stays selectable. If a better GRU replaces this one, rerun `evaluate_conformal.py`; the v2 rule may choose differently. **Status: Accepted.**

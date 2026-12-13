@@ -109,6 +109,11 @@ def test_bundle_predict_interval_reads_the_calibration_beside_the_bundle(fleet, 
     assert interval.index.equals(data.index)
     np.testing.assert_allclose(interval["prediction"], bundle.predict(data))
     assert (interval["lower"] >= 0).all() and (interval["upper"] >= interval["prediction"]).all()
+    # The stored method can be overridden; every method reads the same calibration residuals.
+    m4 = bundle.predict_interval(data, 0.9, method="m4_normalized")
+    assert not np.allclose(m4["upper"] - m4["lower"], interval["upper"] - interval["lower"])
+    with pytest.raises(ValueError, match="Unknown method"):
+        bundle.predict_interval(data, 0.9, method="nope")
     wide = bundle.predict_interval(data, 0.95)
     assert (wide["upper"] - wide["lower"] >= interval["upper"] - interval["lower"] - 1e-9).all()
 

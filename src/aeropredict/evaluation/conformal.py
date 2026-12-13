@@ -378,6 +378,8 @@ def save_calibration(
         "method": method,
         "levels": list(LEVELS),
         "bucket_edges": list(BUCKET_EDGES),
+        "equal_mass_buckets": N_BUCKETS_V2,
+        "normalizer_c": NORMALIZER_C,
         "max_calibration_rul": MAX_CALIBRATION_RUL,
         "calibration": {
             "prediction": calibration.prediction.tolist(),
