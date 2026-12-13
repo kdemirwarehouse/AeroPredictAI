@@ -121,3 +121,16 @@ def test_normalized_rows_do_not_replace_raw_rows() -> None:
     assert sorted(merged["feature_mode"]) == ["snapshot", "temporal", "temporal+opnorm", "window"]
     rerun = pd.DataFrame({"model": ["xgboost"], "feature_mode": ["temporal"]})
     assert merge_results(merged, rerun)["feature_mode"].tolist().count("temporal") == 1
+
+
+def test_float_noise_spread_counts_as_constant_within_a_condition() -> None:
+    """A sensor constant inside a condition has std about 1e-15 from rounding, not exactly 0."""
+    fitting = multi_condition_fleet(range(1, 13))
+    fitting[SENSORS[3]] = (
+        1.21 + 0.1 * pd.factorize(fitting["setting_1"])[0]
+    )  # constant per condition
+    normalizer = OperatingConditionNormalizer().fit(fitting)
+    assert (normalizer.std_[:, 3] == 1.0).all()
+    shifted = fitting.iloc[:1].copy()
+    shifted[SENSORS[3]] += 0.04  # one unseen value must not become a z-score of 1e10
+    assert abs(normalizer.transform(shifted)[SENSORS[3]].iloc[0]) < 1.0

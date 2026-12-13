@@ -14,6 +14,7 @@ from aeropredict.data.ingestion import SENSORS, SETTINGS
 
 N_CONDITIONS = 6  # from the C-MAPSS documentation (FD002 and FD004), not from the data
 RANDOM_STATE = 42
+CONSTANT_TOLERANCE = 1e-8  # relative: float noise (about 1e-15) must count as a zero spread
 SUFFIX = "+opnorm"
 
 
@@ -38,7 +39,8 @@ class OperatingConditionNormalizer:
             if len(rows):
                 mean[condition] = np.nanmean(rows, axis=0)
                 spread = np.nanstd(rows, axis=0)
-                std[condition] = np.where(spread > 0, spread, 1.0)  # constant: value becomes 0
+                scale = np.maximum(1.0, np.abs(mean[condition]))
+                std[condition] = np.where(spread > CONSTANT_TOLERANCE * scale, spread, 1.0)
         self.mean_, self.std_ = mean, std
         return self
 
