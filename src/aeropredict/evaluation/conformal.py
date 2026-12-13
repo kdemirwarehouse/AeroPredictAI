@@ -15,6 +15,15 @@ import pandas as pd
 from numpy.typing import NDArray
 
 METHODS = ("m1_symmetric", "m2_asymmetric", "m3_mondrian")  # simplest first
+# ADR 016 candidates, simplest first; M1 is the reference and the others are new.
+METHODS_V2 = ("m1_symmetric", "m3b_equal_mass", "m4_normalized", "m4a_normalized_asymmetric")
+ALL_METHODS = (*METHODS, *METHODS_V2[1:])
+N_BUCKETS_V2 = 4  # M3b buckets of equal calibration mass (fixed by ADR 016)
+NORMALIZER_C = 10.0  # M4 and M4a scale ``max(pred, 0) + c`` (fixed by ADR 016)
+V2_COVERAGE_TOLERANCE = 0.02
+V2_DANGER_MARGIN = 0.01
+V2_MIN_NARROWING = 0.10
+V2_PRIMARY_BAND = "0-30"
 LEVELS = (0.8, 0.9)
 BUCKET_EDGES = (0.0, 40.0, 80.0, 125.0)  # Mondrian buckets of the predicted RUL; last is open
 MAX_CALIBRATION_RUL = 150.0
@@ -60,6 +69,27 @@ def bucket_of(prediction: NDArray) -> NDArray[np.int64]:
     return np.searchsorted(np.asarray(BUCKET_EDGES[1:]), np.asarray(prediction), side="right")
 
 
+def weighted_quantile_edges(values: NDArray, weights: NDArray, n_buckets: int) -> NDArray:
+    """Interior edges that split the weighted ``values`` into ``n_buckets`` equal-mass buckets.
+
+    Edge ``k`` is the smallest value whose cumulative weight reaches ``k / n_buckets`` of the
+    total. Only the values (calibration predictions) are used, never a true RUL.
+    """
+    values, weights = np.asarray(values, dtype=float), np.asarray(weights, dtype=float)
+    if len(values) == 0:
+        raise ValueError("Cannot place bucket edges without calibration predictions")
+    order = np.argsort(values, kind="stable")
+    cumulative = np.cumsum(weights[order])
+    targets = cumulative[-1] * np.arange(1, n_buckets) / n_buckets
+    positions = np.minimum(np.searchsorted(cumulative, targets - 1e-12), len(values) - 1)
+    return values[order][positions]
+
+
+def normalizer(prediction: NDArray) -> NDArray[np.float64]:
+    """Scale ``max(pred, 0) + c`` of the normalized scores (M4 and M4a)."""
+    return np.maximum(np.asarray(prediction, dtype=float), 0.0) + NORMALIZER_C
+
+
 @dataclass(frozen=True)
 class Calibration:
     """Calibration residuals with the predictions that produced them and their weights."""
@@ -102,14 +132,31 @@ def residual_quantiles(
     if method == "m1_symmetric":
         q = weighted_upper_quantile(np.abs(resid), weight, level)
         return np.full(len(prediction), -q), np.full(len(prediction), q)
+    if method == "m4_normalized":
+        q = weighted_upper_quantile(
+            np.abs(resid) / normalizer(calibration.prediction), weight, level
+        )
+        scale = normalizer(prediction)
+        return -q * scale, q * scale
+    if method == "m4a_normalized_asymmetric":
+        lo, hi = _two_sided(resid / normalizer(calibration.prediction), weight, level)
+        scale = normalizer(prediction)
+        return lo * scale, hi * scale
     pooled_lo, pooled_hi = _two_sided(resid, weight, level)
     if method == "m2_asymmetric":
         return np.full(len(prediction), pooled_lo), np.full(len(prediction), pooled_hi)
-    if method != "m3_mondrian":
-        raise ValueError(f"Unknown method {method!r}; expected one of {list(METHODS)}")
+    if method == "m3b_equal_mass":
+        edges = weighted_quantile_edges(calibration.prediction, weight, N_BUCKETS_V2)
+        own = np.searchsorted(edges, calibration.prediction, side="right")
+        target = np.searchsorted(edges, prediction, side="right")
+        buckets = N_BUCKETS_V2
+    elif method == "m3_mondrian":
+        own, target = bucket_of(calibration.prediction), bucket_of(prediction)
+        buckets = len(BUCKET_EDGES)
+    else:
+        raise ValueError(f"Unknown method {method!r}; expected one of {list(ALL_METHODS)}")
     q_lo, q_hi = np.empty(len(prediction)), np.empty(len(prediction))
-    own, target = bucket_of(calibration.prediction), bucket_of(prediction)
-    for bucket in range(len(BUCKET_EDGES)):
+    for bucket in range(buckets):
         inside = own == bucket
         lo, hi = _two_sided(resid[inside], weight[inside], level)
         q_lo[target == bucket] = pooled_lo if math.isinf(lo) else lo  # sparse bucket: pooled
@@ -249,6 +296,75 @@ def select_method(summary: pd.DataFrame, levels: tuple[float, ...] = LEVELS) -> 
         "primary_level": primary,
         "tolerance": COVERAGE_TOLERANCE,
         "width_tie": WIDTH_TIE,
+        "candidates": report,
+    }
+
+
+def select_method_v2(summary: pd.DataFrame, levels: tuple[float, ...] = LEVELS) -> dict:
+    """Apply the ADR 016 selection rule to one model's ``summarize_folds`` table.
+
+    A challenger must be valid (coverage within tolerance at both levels), safe (dangerous-side
+    rate at the primary level at most ``V2_DANGER_MARGIN`` above M1's), and at least
+    ``V2_MIN_NARROWING`` narrower than M1 in the 0-30 band at the primary level; otherwise M1
+    stays. Among passing challengers the narrowest wins, widths within ``WIDTH_TIE`` tie, and the
+    simpler method (earlier in ``METHODS_V2``) wins.
+    """
+    primary = max(levels)
+
+    def cell(method: str, level: float, band: str, field: str) -> float:
+        row = summary[
+            (summary["method"] == method) & (summary["level"] == level) & (summary["band"] == band)
+        ]
+        return float(row[field].iloc[0])
+
+    reference = METHODS_V2[0]
+    base_danger = cell(reference, primary, "le150", "danger")
+    base_width = cell(reference, primary, V2_PRIMARY_BAND, "width")
+    report = []
+    for method in METHODS_V2:
+        deviation = {level: cell(method, level, "le150", "coverage") - level for level in levels}
+        danger = cell(method, primary, "le150", "danger")
+        width = cell(method, primary, V2_PRIMARY_BAND, "width")
+        valid = all(abs(d) <= V2_COVERAGE_TOLERANCE + 1e-12 for d in deviation.values())
+        safe = danger <= base_danger + V2_DANGER_MARGIN + 1e-12
+        narrower = width <= base_width * (1.0 - V2_MIN_NARROWING) + 1e-12
+        report.append(
+            {
+                "method": method,
+                "coverage_deviation": deviation,
+                "valid": valid,
+                "danger_at_primary_level": danger,
+                "safe": safe,
+                "width_0_30_at_primary_level": width,
+                "narrowing_vs_m1": 1.0 - width / base_width,
+                "passes": method != reference and valid and safe and narrower,
+            }
+        )
+    passing = [r for r in report if r["passes"]]
+    if passing:
+        narrowest = min(r["width_0_30_at_primary_level"] for r in passing)
+        tied = [
+            r for r in passing if r["width_0_30_at_primary_level"] <= narrowest * (1 + WIDTH_TIE)
+        ]
+        chosen = min(tied, key=lambda r: METHODS_V2.index(r["method"]))["method"]
+        reason = (
+            "narrowest 0-30 width at the primary level among challengers that are valid, safe, "
+            "and at least 10% narrower than M1; ties go to the simpler method"
+        )
+    else:
+        chosen = reference
+        reason = "no challenger is valid, safe, and at least 10% narrower than M1; M1 stays"
+    return {
+        "selected": chosen,
+        "reason": reason,
+        "primary_level": primary,
+        "primary_band": V2_PRIMARY_BAND,
+        "coverage_tolerance": V2_COVERAGE_TOLERANCE,
+        "danger_margin": V2_DANGER_MARGIN,
+        "min_narrowing": V2_MIN_NARROWING,
+        "width_tie": WIDTH_TIE,
+        "normalizer_c": NORMALIZER_C,
+        "buckets": N_BUCKETS_V2,
         "candidates": report,
     }
 

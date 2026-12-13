@@ -12,10 +12,12 @@ from aeropredict.evaluation.conformal import (
     COVERAGE_TOLERANCE,
     LEVELS,
     METHODS,
+    METHODS_V2,
     cross_conformal_fold_metrics,
     make_calibration,
     save_calibration,
     select_method,
+    select_method_v2,
     summarize_folds,
 )
 
@@ -28,6 +30,9 @@ CANDIDATES = {
 }
 SELECTION_MODEL = "gru"
 SELECTION_FILE = "conformal_selection.json"
+SELECTION_FILE_V2 = "conformal_v2_selection.json"
+CALIBRATION_FILE = "day2_selected_conformal.json"
+CALIBRATION_FILE_M1 = "day2_selected_conformal_m1.json"
 
 
 def load_oof(directory: Path) -> pd.DataFrame:
@@ -142,4 +147,99 @@ def run_conformal_cv(data: DataConfig) -> dict:
         selection["selected"],
         {"source": "GRU out-of-fold predictions, all repeats (ADR 011)"},
     )
+    return selection
+
+
+def markdown_report_v2(results: dict, selection: dict) -> str:
+    """Render the ADR 016 CV tables: coverage, width, and dangerous side by band, per model."""
+    lines = [
+        "# Conformal prediction intervals v2 · cross-validation",
+        "",
+        "ADR 016. Same CV+ calibration as ADR 011; mean over 15 folds. Overall columns use cutoffs "
+        "with true RUL ≤ 150. Per band: coverage % / width / dangerous side %.",
+        "",
+        f"Selected method (GRU only): **{selection['selected']}** ({selection['reason']}).",
+        "",
+    ]
+    bands = ("0-30", "30-80", "80-150")
+    for name, block in results.items():
+        cells = pd.DataFrame(block)
+        lines += [
+            f"## {name}",
+            "",
+            "| Method | Level | Coverage ≤150 | Width ≤150 | Danger ≤150 | "
+            + " | ".join(f"RUL {b}" for b in bands)
+            + " |",
+            "| --- | ---: | ---: | ---: | ---: |" + " ---: |" * len(bands),
+        ]
+        for method in METHODS_V2:
+            for level in LEVELS:
+                cell = cells[(cells["method"] == method) & (cells["level"] == level)].set_index(
+                    "band"
+                )
+                per_band = " | ".join(
+                    f"{cell.loc[b, 'coverage'] * 100:.1f} / {cell.loc[b, 'width']:.1f} / "
+                    f"{cell.loc[b, 'danger'] * 100:.1f}"
+                    for b in bands
+                )
+                lines.append(
+                    f"| {method} | {level:.0%} | {_pair(cell, 'le150', 'coverage', 100)}% | "
+                    f"{_pair(cell, 'le150', 'width')} | {_pair(cell, 'le150', 'danger', 100)}% | "
+                    f"{per_band} |"
+                )
+        lines.append("")
+    lines += [
+        "## Selection (GRU)",
+        "",
+        "Rules in order: coverage within ±2 points at 80% and 90%; dangerous side at 90% at most "
+        "1 point above M1; width at 90% over true RUL 0–30 at least 10% below M1; ties within 2% "
+        "go to the simpler method.",
+        "",
+        "| Method | Coverage deviation (80% / 90%) | Valid | Danger @90% | Safe | "
+        "Width 0–30 @90% | Narrower than M1 | Passes |",
+        "| --- | --- | --- | ---: | --- | ---: | ---: | --- |",
+    ]
+    for row in selection["candidates"]:
+        dev = row["coverage_deviation"]
+        lines.append(
+            f"| {row['method']} | {dev[0.8] * 100:+.1f} / {dev[0.9] * 100:+.1f} points | "
+            f"{'yes' if row['valid'] else 'no'} | {row['danger_at_primary_level'] * 100:.1f}% | "
+            f"{'yes' if row['safe'] else 'no'} | {row['width_0_30_at_primary_level']:.1f} | "
+            f"{row['narrowing_vs_m1'] * 100:+.1f}% | {'yes' if row['passes'] else 'no'} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def run_conformal_v2_cv(data: DataConfig) -> dict:
+    """Evaluate the ADR 016 candidates, select on GRU, and save the outputs.
+
+    Writes ``conformal_v2_cv.json``, ``conformal_v2_cv.md``, and ``conformal_v2_selection.json``
+    to the metrics folder. Next to the Day 2 bundle it writes the GRU calibration twice: the M1
+    file ``day2_selected_conformal_m1.json`` (always kept) and ``day2_selected_conformal.json``
+    carrying the selected method's name. The official test is not touched.
+    """
+    directory = data.metrics_dir()
+    oof = load_oof(directory)
+    results, tables = {}, {}
+    for name, key in CANDIDATES.items():
+        folds = cross_conformal_fold_metrics(candidate_oof(oof, key), methods=METHODS_V2)
+        tables[name] = summarize_folds(folds)
+        results[name] = json.loads(tables[name].to_json(orient="records"))
+    selection = select_method_v2(tables[SELECTION_MODEL])
+    selection["selection_model"] = SELECTION_MODEL
+    (directory / "conformal_v2_cv.json").write_text(
+        json.dumps({"selection_model": SELECTION_MODEL, "results": results}, indent=1),
+        encoding="utf-8",
+    )
+    (directory / SELECTION_FILE_V2).write_text(
+        json.dumps(selection, indent=1, default=str), encoding="utf-8"
+    )
+    (directory / "conformal_v2_cv.md").write_text(
+        markdown_report_v2(results, selection), encoding="utf-8"
+    )
+    gru = candidate_oof(oof, CANDIDATES[SELECTION_MODEL])
+    calibration = make_calibration(gru["predicted_rul"], gru["true_rul"], gru["unit_id"].to_numpy())
+    note = {"source": "GRU out-of-fold predictions, all repeats (ADR 011, ADR 016)"}
+    save_calibration(data.models_dir() / CALIBRATION_FILE_M1, calibration, METHODS_V2[0], note)
+    save_calibration(data.models_dir() / CALIBRATION_FILE, calibration, selection["selected"], note)
     return selection

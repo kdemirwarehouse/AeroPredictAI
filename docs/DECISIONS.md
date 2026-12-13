@@ -410,3 +410,24 @@ Commands: `python scripts/evaluate_cv.py --subset FD00X --models xgboost|mlp|gru
 - **Alternatives**. Locally weighted conformal with a learned scale model (needs another fitted model), conformalised quantile regression (needs refitting), more or other bucket counts, and tuning `c` (all excluded by the fixed settings).
 - **Trade-offs and risks**. Calibration cutoffs are stratified uniformly over RUL 5–200 and only those ≤ 150 are kept, so near-failure scores are a minority; the 0–30 band holds few cutoffs per fold, so its width estimate is noisy. A normalized score assumes error grows in proportion to `pred + 10`, which may not hold. The thresholds in rules 1 to 5 are judgement calls fixed before results. Coverage stays marginal, not conditional on the band.
 - **Status**. Accepted. CV results and the selection are recorded below once computed.
+
+### ADR 016 CV results and selected method
+
+Computed with `python scripts/evaluate_conformal.py --subset FD001` from the saved OOF predictions (15 folds, no refit; overall columns use true RUL ≤ 150; mean over folds). The official test was not opened for this ADR. Full tables for GRU, LSTM, MLP, and XGBoost are in `conformal_v2_cv.md` (local); the GRU rows are below. Band cells are coverage % / mean width / dangerous side %.
+
+| Method | Level | Coverage ≤150 | Width ≤150 | Danger ≤150 | RUL 0–30 | RUL 30–80 | RUL 80–150 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 symmetric | 80% | 80.8 ± 6.0% | 44.4 | 8.4% | 100.0 / 38.6 / 0.0 | 80.4 / 45.6 / 19.4 | 74.1 / 45.7 / 3.9 |
+| M1 symmetric | 90% | 90.8 ± 3.7% | 58.3 | 3.6% | 100.0 / 47.6 / 0.0 | 90.0 / 60.4 / 10.0 | 88.0 / 60.7 / 0.5 |
+| M3b equal mass | 80% | 87.0 ± 5.8% | 49.0 | 6.8% | 91.6 / 21.2 / 7.9 | 83.3 / 45.9 / 12.3 | 87.9 / 61.0 / 2.5 |
+| M3b equal mass | 90% | 97.6 ± 1.2% | 73.6 | 1.1% | 99.1 / 31.9 / 0.9 | 96.6 / 76.1 / 2.7 | 97.8 / 86.6 / 0.2 |
+| M4 normalized | 80% | 80.1 ± 7.4% | 43.1 | 8.2% | 83.4 / 13.9 / 6.2 | 72.1 / 36.7 / 20.4 | 84.3 / 58.1 / 0.5 |
+| M4 normalized | 90% | 90.7 ± 5.0% | 54.6 | 2.8% | 90.6 / 17.6 / 2.8 | 89.0 / 46.4 / 6.3 | 91.8 / 73.5 / 0.3 |
+| M4a normalized asymmetric | 80% | 81.4 ± 7.6% | 44.3 | 9.7% | 83.0 / 14.3 / 8.4 | 70.4 / 37.6 / 23.3 | 88.2 / 59.6 / 0.7 |
+| M4a normalized asymmetric | 90% | 91.7 ± 4.6% | 57.4 | 4.4% | 93.5 / 18.5 / 4.2 | 86.3 / 48.7 / 10.4 | 94.7 / 77.3 / 0.3 |
+
+- **Selection (GRU only), applying the rule as written**. M3b fails rule 1 (it over-covers by +7.0 and +7.6 points); M4 passes rules 1 and 2 (coverage deviation +0.1 and +0.7 points, dangerous side 2.8% against 3.6% for M1) and narrows the 0–30 width at 90% from 47.6 to 17.6 cycles (−63%); M4a passes too (+1.4 and +1.7 points, danger 4.4% which is +0.8 points over M1, within the 1-point margin; width 18.5, −61%). M4 and M4a differ by more than the 2% tie margin (18.5 against 17.6), so **M4 normalized is selected**, which is also the simpler of the two. A new method replaced M1, so the official test is opened once for M4 and the GRU.
+- **Why M3b over-covers**. Equal-mass buckets leave about 20 engine weights per bucket in a fold's calibration pool, which is close to the 19 that the (n+1) rule needs for a finite quantile at 90% (α/2 = 5% on each side); the finite-sample correction and the occasional pooled fallback both push the quantiles up. The fix of M3's empty buckets worked (no bucket is empty) but not its over-coverage.
+- **The trade-off**. M4 is narrow near failure and wider for long-lived engines: the 80–150 width at 90% grows from 60.7 to 73.5 cycles, the overall width falls from 58.3 to 54.6, and the 80%-level 30–80 band is under-covered (72.1% against 80.4% for M1). At 90% the 0–30 band is now covered 90.6% of the time (M1: 100.0%, by being wide): the narrow interval is calibrated, not just short. Per-band coverage is closer to the target than M1's in the 80–150 band (91.8% against 88.0%) and equal at 30–80 (89.0% against 90.0%). Coverage is still marginal, and the per-fold spread of the 0–30 and 30–80 bands is large.
+- **Other models (information only)**. The same ordering holds for LSTM, MLP, and XGBoost at 90%: the 0–30 width falls from 48.8, 49.8, and 52.2 (M1) to 18.4, 19.6, and 21.7 (M4), with 0–30 coverage of 91.3%, 89.8%, and 92.3%.
+- **Next**. The official test is scored once with M4 for the GRU (`evaluate_conformal_test.py --method m4_normalized`), after this section is pushed. The calibration beside the bundle will carry the method name; the M1 calibration is kept in `day2_selected_conformal_m1.json`.
