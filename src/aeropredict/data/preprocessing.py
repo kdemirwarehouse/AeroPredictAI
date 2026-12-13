@@ -1,5 +1,8 @@
 """Construct RUL labels and publish derivative tables without editing raw data."""
 
+from collections.abc import Mapping
+
+import numpy as np
 import pandas as pd
 
 from aeropredict.config import DataConfig, TrainingConfig
@@ -14,6 +17,25 @@ def add_training_rul(frame: pd.DataFrame, cap: int) -> pd.DataFrame:
     lifetime = frame.groupby("unit_id")["cycle"].transform("max")
     linear = lifetime - frame["cycle"]
     return frame.assign(rul_linear=linear, rul_piecewise=linear.clip(upper=cap))
+
+
+def add_engine_capped_rul(
+    frame: pd.DataFrame, caps: Mapping[int, float], column: str = "rul_onset"
+) -> pd.DataFrame:
+    """Add ``min(true RUL, engine cap)`` as ``column`` for complete training trajectories.
+
+    ``caps`` maps every engine id in ``frame`` to its own cap (ADR 019). A missing engine is an
+    error, so an engine can never silently fall back to another cap.
+    """
+    units = frame["unit_id"]
+    missing = set(units.unique()) - set(caps)
+    if missing:
+        raise ValueError(f"No cap for engines {sorted(missing)[:5]}")
+    if any(value < 1 for value in caps.values()):
+        raise ValueError("Engine caps must be positive")
+    lifetime = frame.groupby("unit_id")["cycle"].transform("max")
+    linear = lifetime - frame["cycle"]
+    return frame.assign(**{column: np.minimum(linear, units.map(caps).astype(float))})
 
 
 def terminal_observations(frame: pd.DataFrame) -> pd.DataFrame:
