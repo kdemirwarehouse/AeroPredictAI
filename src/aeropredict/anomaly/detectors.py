@@ -120,7 +120,7 @@ class AutoencoderDetector:
                 loss = loss_function(self.network_(batch), batch)
                 loss.backward()
                 optimizer.step()
-                total += float(loss) * len(batch)
+                total += loss.item() * len(batch)
             self.losses_.append(total / len(data))
         self.network_.eval()
         self.fit_seconds_ = time.perf_counter() - started
