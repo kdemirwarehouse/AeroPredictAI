@@ -51,13 +51,19 @@ class DeepBundle:
         return pd.Series(mean, index=observations.index, name="predicted_rul")
 
     def predict_interval(
-        self, observations: pd.DataFrame, level: float = 0.9, calibration_path: Path | None = None
+        self,
+        observations: pd.DataFrame,
+        level: float = 0.9,
+        calibration_path: Path | None = None,
+        method: str | None = None,
     ) -> pd.DataFrame:
         """Return ``lower``, ``prediction``, ``upper`` per observation with conformal coverage.
 
-        The calibration residuals and method are read from ``<bundle>_conformal.json`` next to
-        the bundle file (ADR 011) unless ``calibration_path`` is given. ``level`` is a coverage
-        such as 0.9; the lower bound is never below 0.
+        The calibration residuals and the default method are read from
+        ``<bundle>_conformal.json`` next to the bundle file unless ``calibration_path`` is given
+        (ADR 011; ADR 016 stores ``m4_normalized`` there). ``method`` overrides the stored name,
+        for example ``"m1_symmetric"``; every method uses the same residuals. ``level`` is a
+        coverage such as 0.9; the lower bound is never below 0.
         """
         from aeropredict.evaluation.conformal import interval_frame, load_calibration
 
@@ -66,8 +72,10 @@ class DeepBundle:
             raise ValueError("Pass calibration_path, or load the bundle with load_deep_bundle")
         if calibration_path is None:
             path = path.with_name(f"{path.stem}_conformal.json")
-        calibration, method = load_calibration(path)
-        frame = interval_frame(calibration, method, level, self.predict(observations).to_numpy())
+        calibration, stored = load_calibration(path)
+        frame = interval_frame(
+            calibration, method or stored, level, self.predict(observations).to_numpy()
+        )
         frame.index = observations.index
         return frame
 

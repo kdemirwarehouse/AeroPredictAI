@@ -17,7 +17,7 @@ AeroPredict AI studies whether simulated turbofan sensor histories can predict r
 
 - Keep NASA raw observations immutable and local. Record source provenance. Keep weights and bulk outputs out of Git.
 - Split engines within the official training file. Numeric identifiers are local to their official split. Fit imputation, scaling, and feature selection on fitting engines only.
-- Compute features within one engine using current and historical observations. Derive training labels from complete run-to-failure histories. Use NASA terminal labels for official test scoring. Freeze choices on validation before evaluating the official test set.
+- Compute features within one engine using current and historical observations. Derive training labels from complete run-to-failure histories. Use NASA terminal labels for official test scoring. Freeze choices on validation before evaluating the official test set. Every time an official test set is opened, add one row to [the test ledger](docs/TEST_LEDGER.md) in the same commit as the result (date, ADR, purpose, models opened, result file, outcome), including runs that failed or were rejected.
 
 ## Definition of done
 

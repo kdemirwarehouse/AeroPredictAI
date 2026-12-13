@@ -19,6 +19,13 @@ METHOD_LABELS = {
 }
 
 
+V2_LABELS = {
+    "m3b_equal_mass": "M3b equal-mass Mondrian",
+    "m4_normalized": "M4 normalized",
+    "m4a_normalized_asymmetric": "M4a normalized asymmetric",
+}
+
+
 def test_intervals_figure(intervals: pd.DataFrame, method: str, directory: Path) -> Path:
     """Official test engines ordered by true RUL with the point estimate and the 90% interval."""
     table = intervals.sort_values("rul").reset_index(drop=True)
@@ -83,6 +90,46 @@ def coverage_by_band_figure(cv: dict, directory: Path, model: str = "gru") -> Pa
         return save_figure(figure, directory, "conformal_coverage_by_band")
 
 
+V2_BANDS = ("0-30", "30-80", "80-150")
+
+
+def method_comparison_figure(
+    cv_v2: dict, selected: str, directory: Path, model: str = "gru"
+) -> Path:
+    """M1 against the ADR 016 method: width and coverage by true-RUL band at 90% (CV, 15 folds)."""
+    table = pd.DataFrame(cv_v2["results"][model])
+    methods = ("m1_symmetric", selected)
+    labels = {**METHOD_LABELS, **V2_LABELS}
+    with plt.rc_context(THEME):
+        figure, axes = plt.subplots(1, 2, figsize=(10, 4.5), layout="constrained")
+        positions = np.arange(len(V2_BANDS))
+        for index, method in enumerate(methods):
+            part = table[(table["method"] == method) & (table["level"] == 0.9)].set_index("band")
+            for axis, field in zip(axes, ("width", "coverage"), strict=True):
+                values = [part.loc[band, field] for band in V2_BANDS]
+                bars = axis.bar(
+                    positions + (index - 0.5) * 0.36,
+                    values,
+                    0.36,
+                    color=PALETTE[index],
+                    label=labels[method],
+                )
+                axis.bar_label(
+                    bars, fmt="%.0f" if field == "width" else "%.2f", fontsize=8, padding=2
+                )
+        axes[0].set(title="Mean width", ylabel="Cycles")
+        axes[1].axhline(0.9, color="#14283C", ls="--", lw=1.2, label="Target 90%")
+        axes[1].set(title="Coverage", ylabel="Coverage (mean over 15 folds)", ylim=(0, 1.12))
+        for axis in axes:
+            axis.set_xticks(positions, [f"RUL {b}" for b in V2_BANDS])
+            axis.grid(axis="y")
+        axes[1].legend(loc="lower right", fontsize=8)
+        figure.suptitle(
+            f"{model.upper()} · 90% intervals by true RUL band: M1 against {labels[selected]}"
+        )
+        return save_figure(figure, directory, "conformal_v2_by_band")
+
+
 def generate_conformal_figures(data: DataConfig) -> list[Path]:
     """Render both figures from the saved CV and official test outputs."""
     output = data.metrics_dir()
@@ -93,4 +140,13 @@ def generate_conformal_figures(data: DataConfig) -> list[Path]:
         method = json.loads(result.read_text(encoding="utf-8"))["method"]
         intervals = pd.read_csv(output / "day3_conformal_test_intervals.csv")
         figures.append(test_intervals_figure(intervals, method, data.figures_dir()))
+    cv_v2 = output / "conformal_v2_cv.json"
+    selection_v2 = output / "conformal_v2_selection.json"
+    if cv_v2.exists() and selection_v2.exists():
+        selected = json.loads(selection_v2.read_text(encoding="utf-8"))["selected"]
+        figures.append(
+            method_comparison_figure(
+                json.loads(cv_v2.read_text(encoding="utf-8")), selected, data.figures_dir()
+            )
+        )
     return figures
