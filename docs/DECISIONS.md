@@ -671,3 +671,44 @@ Command: `python scripts/evaluate_onset.py --subset FD001 --stage caps` (the ons
 - **Stability**: the cap of an engine varies by 0.4 cycles (mean standard deviation) across folds, because it is nearly always 80.
 
 **Reading, before any training.** With the settings fixed in advance, the engine-specific cap is almost a uniform cap of 80: 98.3% of the training labels are exactly `min(true RUL, 80)`, the rest `min(true RUL, 200)`. The experiment will therefore mostly answer "does a cap of 80 beat a cap of 125?", and any difference from the fixed 125 cannot be attributed to individual onsets. The settings stay as pre-registered (the owner chose to continue unchanged); the results will be labelled accordingly and a uniform cap of 80 or a threshold that alarms earlier is a new experiment with its own ADR, not an edit of this one.
+
+### ADR 019 results
+
+Commands: `python scripts/evaluate_cv.py --subset FD001 --models xgboost --label-cap onset` (4 min 16 s wall time, including the 15 onset fits), `--models mlp --label-cap onset` (2 min 20 s), `--models gru --label-cap onset --quick` (fit seconds 47, 67, 230, 295, 76: 715 s for 5 folds, so a projected 36 minutes for 15, under the 60-minute rule) and then the full `--models gru --label-cap onset` (2,805 s of fitting in total, 187 s per fold, 30.1 epochs and best epoch 25.6 on average; fold times varied from 93 to 313 s with machine load). Then `evaluate_cv.py --card-only`, `python scripts/evaluate_onset.py --subset FD001 --stage report` (writes `onset_report.{json,md}`), and `python scripts/generate_figures.py --subset FD001 --stage onset` (three figures). The official test was not opened (no ledger row), no setting above was changed after a result, and the fixed-cap rows of the card are untouched (GRU 17.33, MLP 18.43, XGBoost temporal 19.58). The caps written by the CV runs equal the pre-analysis caps (1,200 caps, maximum difference 0.0). Everything below is on 15 common folds; the pooled RMSE in this table (cutoffs with true RUL ≤ 150) differs slightly from the card's mean of fold RMSEs, which is also given.
+
+| Family | Fixed 125 | Onset caps | Difference (onset − fixed) [95% paired CI] | Fold mean ± std (fixed / onset) | Folds onset better |
+| --- | ---: | ---: | --- | --- | ---: |
+| XGBoost temporal | 19.67 | 30.00 | +10.33 [+9.09, +11.52] | 19.58 ± 1.72 / 29.96 ± 1.23 | 0 of 15 |
+| MLP | 18.49 | 30.29 | +11.80 [+10.72, +12.81] | 18.43 ± 1.61 / 30.23 ± 1.73 | 0 of 15 |
+| GRU | 17.41 | 30.24 | +12.83 [+11.93, +13.70] | 17.33 ± 1.53 / 30.17 ± 1.90 | 0 of 15 |
+
+**Answer to the question: no.** Engine caps from onset make every family clearly worse (10 to 13 cycles of RMSE, all intervals far from 0, worse in every one of the 15 folds), and the three onset candidates rank 18th to 20th in the card against 1st (GRU), 3rd (MLP), and 5th (XGBoost) with the fixed cap. Because 98.3% of the caps are exactly 80 (pre-analysis above), this result is a statement about a near-uniform cap of 80, not about individual onsets. This experiment cannot tell whether engine-specific caps would help if they were not dominated by the clip.
+
+**By true RUL band** (pooled RMSE fixed → onset, difference with 95% paired interval; bias is prediction − truth, negative means too early):
+
+| Band (cutoffs) | XGBoost temporal | MLP | GRU |
+| --- | --- | --- | --- |
+| 0–30 (209) | 8.3 → 8.3 (+0.0 [−0.6, +0.6]) | 5.5 → 5.8 (+0.3 [−0.5, +1.0]) | 5.5 → 7.9 (+2.4 [+1.3, +3.6]) |
+| 30–80 (415) | 21.3 → 12.9 (**−8.4** [−10.0, −6.6]) | 17.9 → 11.0 (**−6.8** [−8.2, −5.4]) | 17.2 → 11.1 (**−6.1** [−7.4, −4.7]) |
+| 80–150 (591) | 21.3 → 41.3 (+20.0 [+18.7, +21.5]) | 21.6 → 42.3 (+20.7 [+19.5, +21.9]) | 20.1 → 42.1 (+22.0 [+20.9, +23.1]) |
+| 150+ (285, not in the main metric) | 56.0 → 93.2 (+37.2) | 59.0 → 93.7 (+34.7) | 57.0 → 94.6 (+37.7) |
+
+- **Gain and loss by band.** The onset labels help only in the 30–80 band (−6.1 to −8.4 cycles in every family, intervals excluding 0) and are equal in 0–30 for XGBoost and MLP; the GRU is worse there (+2.4 [+1.3, +3.6]). Above 80 every family collapses: the models learn that RUL never exceeds about 80, so in the 80–150 band they answer about 37 cycles too early on average (bias −36.1, −37.2, −36.7), and in the 150+ band about 92 too early.
+- **Bias change.** In 0–30 the (late) bias barely moves (XGBoost +3.1 → +3.3, MLP +1.2 → +1.6, GRU +1.3 → +2.7). In 30–80 the late bias is roughly halved (+12.0 → +4.6, +8.2 → +2.1, +8.7 → +4.0), which is probably where the gain comes from (an interpretation, not tested): a plateau at 80 removes the pull toward higher values that the 125 plateau gives engines still far from failure. In 80–150 the early bias grows from about −8 to about −37.
+- **GRU M4 conformal intervals (ADR 016) recomputed in CV on the same 15 folds** (coverage % / mean width / dangerous side %):
+
+| Level | Labels | RUL ≤ 150 | 0–30 | 30–80 | 80–150 |
+| ---: | --- | --- | --- | --- | --- |
+| 90% | fixed 125 | 90.7 / 54.6 / 2.8 | 90.6 / 17.6 / 2.8 | 89.0 / 46.4 / 6.3 | 91.8 / 73.5 / 0.3 |
+| 90% | onset caps | 91.0 / 92.5 / 0.0 | 100.0 / 36.5 / 0.0 | 100.0 / 89.6 / 0.0 | 81.5 / 114.4 / 0.0 |
+| 80% | fixed 125 | 80.1 / 43.1 / 8.2 | 83.4 / 13.9 / 6.2 | 72.1 / 36.7 / 20.4 | 84.3 / 58.1 / 0.5 |
+| 80% | onset caps | 80.5 / 70.4 / 0.1 | 96.8 / 28.5 / 0.5 | 99.5 / 68.1 / 0.0 | 61.4 / 87.0 / 0.0 |
+
+  Overall coverage stays on target (91.0% and 80.5%) but only because the 80–150 errors are absorbed by much wider intervals: the overall width at 90% grows from 54.6 to 92.5, and the 0–30 width from 17.6 to 36.5 cycles (2.1 times wider, the near-failure narrowing of ADR 016 is lost). Coverage by band then becomes uneven: 100% in 0–30 and 30–80 (over-covered), 81.5% in 80–150 (under-covered). The dangerous-side rate falls to 0 because the predictions are early.
+- **Observation, not a decision.** No family gains overall, so there is **no "Day 6 re-selection candidate"** from this experiment. The 30–80 gain is real but is paid for in 80–150 and cannot be assigned to onsets (see below). The GRU selection (ADR 008), the conformal method (ADR 016), and the official-test results are unchanged.
+
+**Why the onset was almost always late.** The alarm comes a median of 41 cycles before failure (ADR 017: 42) because the Isolation Forest score only crosses the 99th percentile of healthy scores when the degradation is already visible in several sensors for 5 cycles, while the 125-cycle plateau assumes the engine is already changing 125 cycles before failure. Figure `onset_example_engines.png` shows two cases: engine 39 (life 128) and engine 79 (life 199) with a clear late onset (cycles 101 and 170), and engine 95 (life 283) whose first window, edge-padded at the start of life, already scores above the threshold, giving an onset at cycle 6 and a cap of 200 (the 11 caps at 200 are this early-alarm risk). Figures: `onset_cap_histogram.png`, `onset_example_engines.png`, `onset_rmse_by_family.png` (local, `artifacts/figures/FD001/`).
+
+**Limitations.** (1) The experiment is dominated by the lower clip (98.3% of caps), so it tests "cap 80 against cap 125", not individual onsets; a uniform 80 control, a wider clip range, an earlier detector threshold (for example a lower percentile or fewer consecutive cycles), or a smoother health index are new experiments with their own ADR, and they are the natural next step if engine-specific labels are pursued. (2) One detector, one threshold rule, and one seed per fold; paired intervals reflect engine sampling and not refit variance. (3) The onset of an engine depends on its fold's other fitting engines, though in practice caps changed by 0.4 cycles on average between folds. (4) Training labels above the old plateau (the 11 caps at 200) were rare and not studied separately. (5) FD001 only, simulated data, hyperparameters untuned, and the 150+ band lies outside the main metric. (6) The conformal numbers use fold models, as in ADR 016, and show marginal coverage only.
+
+**Status: Accepted.** The result is negative for the pre-registered settings; nothing was changed and the official test was not opened.
