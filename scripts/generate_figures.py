@@ -27,6 +27,7 @@ def main() -> None:
             "anomaly",
             "faults",
             "onset",
+            "maintenance",
         ),
         default="all",
     )
@@ -54,6 +55,10 @@ def main() -> None:
         from aeropredict.robustness.figures import generate_fault_figures
 
         print(*generate_fault_figures(data), sep="\n")
+    if args.stage == "maintenance":
+        from aeropredict.maintenance.figures import generate_maintenance_figures
+
+        print(*generate_maintenance_figures(data), sep="\n")
     if args.stage == "onset":
         from aeropredict.evaluation.onset_figures import generate_onset_figures
 

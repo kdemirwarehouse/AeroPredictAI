@@ -25,8 +25,8 @@ def main_table(entry: dict, ratio: str = MAIN_RATIO) -> list[str]:
     """Policy x model table of one scenario at one cost ratio."""
     lines = [
         "| Model | Policy | Cost per cycle [95% CI] | Failures | Wasted life, planned "
-        "| Savings captured [95% CI] |",
-        "| --- | --- | ---: | ---: | ---: | ---: |",
+        "| Savings captured [95% CI] | Engines handed to P1 |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for model, ratios in entry["models"].items():
         cell = ratios[ratio]["policies"]
@@ -37,7 +37,8 @@ def main_table(entry: dict, ratio: str = MAIN_RATIO) -> list[str]:
                 f"| {_with_ci(m['cost_per_cycle'], m['cost_ci'])} "
                 f"| {m['failures']} ({_percent(m['failure_rate'])}) "
                 f"| {_num(m['wasted_mean_planned'], 1)} "
-                f"| {_with_ci(m['savings'], m['savings_ci'], 2)} |"
+                f"| {_with_ci(m['savings'], m['savings_ci'], 2)} "
+                f"| {_percent(m['fallback_share']) if policy == 'P4' else '-'} |"
             )
     return lines
 

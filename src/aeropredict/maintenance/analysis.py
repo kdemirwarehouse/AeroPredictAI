@@ -14,7 +14,9 @@ from aeropredict.maintenance.policies import POLICIES
 
 RESAMPLES = 2000
 BOOTSTRAP_SEED = 42
-PAIRED = (("P2", "P1"), ("P3", "P2"), ("P4", "P3"))  # (a, b): a minus b
+PAIRED = (("P2", "P1"), ("P3", "P2"), ("P4", "P3"), ("P4", "P1"))  # (a, b): a minus b
+MODEL_POLICIES = ("P2", "P3", "P4")  # the policies that use a model estimate
+# ("P4", "P1") was added after the S2 results as a descriptive comparison (ADR 020 results).
 
 
 def bootstrap_draws(
@@ -114,12 +116,13 @@ def paired_differences(
     """Paired cost-per-cycle differences between policies, and between two models.
 
     ``PAIRED`` gives ``a - b`` within a model (keys ``"P2-P1"``). If ``other`` (the second
-    model's arrays) is given, ``other - arrays`` is added for every policy under the key
+    model's arrays) is given, ``other - arrays`` is added for the policies that use a model
+    (P2 to P4; the others are identical for both models) under the key
     ``"P2:<other>-<model>"`` with ``names = (model, other)``.
     """
     result = {f"{a}-{b}": _difference(arrays[a], arrays[b], draws) for a, b in PAIRED}
     if other is not None:
-        for policy in POLICIES:
+        for policy in MODEL_POLICIES:
             result[f"{policy}:{names[1]}-{names[0]}"] = _difference(
                 other[policy], arrays[policy], draws
             )
