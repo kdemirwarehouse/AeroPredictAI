@@ -23,7 +23,7 @@ def main() -> None:
         return
     from aeropredict.evaluation.onset_report import run_report
 
-    print(run_report(data, config))
+    print(run_report(data, config).encode("ascii", "replace").decode())
 
 
 if __name__ == "__main__":
