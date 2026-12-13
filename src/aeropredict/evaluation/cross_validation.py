@@ -1,5 +1,6 @@
 """Score every baseline candidate across repeated grouped folds with multi-cutoff validation."""
 
+import dataclasses
 import logging
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from aeropredict.data.splitting import (
 from aeropredict.data.validation import validate_observations
 from aeropredict.evaluation.metrics import regression_metrics
 from aeropredict.features.engineering import EngineFeatures
+from aeropredict.features.operating_conditions import SUFFIX, OperatingConditionNormalizer
 from aeropredict.models.baseline import MODEL_NAMES, make_regressor, predict_nonnegative
 
 LOGGER = logging.getLogger(__name__)
@@ -32,6 +34,7 @@ DEEP_MODELS = ("mlp", "lstm", "gru", "cnn", "cnn_v2", "transformer", "patchtst")
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
 CANDIDATE = ["model", "feature_mode", "target"]
+OPERATING_CONDITIONS = ("raw", "normalized")
 RUL_BANDS = (0, 25, 50, 100, 150, 201)
 
 
@@ -72,6 +75,20 @@ def protocol_folds(train: pd.DataFrame, config: TrainingConfig) -> Iterator[Fold
         yield Fold(repeat, fold, train.loc[train["unit_id"].isin(fitting_ids)], validation, points)
 
 
+def normalize_fold(fold: Fold) -> Fold:
+    """Return the fold with sensors z-scored within operating conditions (ADR 015).
+
+    Condition centres and per-condition statistics come from the fitting engines only;
+    validation rows are assigned to the nearest fitted centre. Row indices are unchanged.
+    """
+    normalizer = OperatingConditionNormalizer().fit(fold.fitting)
+    return dataclasses.replace(
+        fold,
+        fitting=normalizer.transform(fold.fitting),
+        validation=normalizer.transform(fold.validation),
+    )
+
+
 def _record(
     fold: Fold,
     key: dict[str, str],
@@ -110,12 +127,16 @@ def _record(
 
 
 def evaluate_fold(
-    fold: Fold, config: TrainingConfig, models: Sequence[str] = MODEL_NAMES
+    fold: Fold,
+    config: TrainingConfig,
+    models: Sequence[str] = MODEL_NAMES,
+    mode_suffix: str = "",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Fit sensor selection, imputation, scaling, and models on fitting engines only.
 
     ``models`` may mix baseline names and deep names (see ``DEEP_MODELS``). Returns
-    long-format cutoff predictions and per-candidate metrics for the fold.
+    long-format cutoff predictions and per-candidate metrics for the fold. ``mode_suffix`` is
+    appended to the feature mode of tabular and deep rows (``+opnorm`` for ADR 015).
     """
     unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS) - set(ZS_MODELS) - set(ZS2_MODELS)
     if unknown:
@@ -141,7 +162,7 @@ def evaluate_fold(
         for target, name in product(TARGETS, baselines):
             model = make_regressor(name, config).fit(x_fit, fold.fitting[f"rul_{target}"])
             estimate = predict_nonnegative(model, x_validation)
-            add({"model": name, "feature_mode": mode, "target": target}, estimate)
+            add({"model": name, "feature_mode": mode + mode_suffix, "target": target}, estimate)
     for name in (name for name in DEEP_MODELS if name in models):
         from aeropredict.deep.training import DeepRegressor  # needs the optional `dl` extra
 
@@ -154,7 +175,11 @@ def evaluate_fold(
             "best_epoch": network.best_epoch_,
             "parameters": network.n_parameters_,
         }
-        add({"model": name, "feature_mode": "window", "target": "piecewise"}, estimate, training)
+        add(
+            {"model": name, "feature_mode": "window" + mode_suffix, "target": "piecewise"},
+            estimate,
+            training,
+        )
     for name in (name for name in (*ZS_MODELS, *ZS2_MODELS) if name in models):
         # Foundation-model imports stay inside aeropredict.zeroshot (optional `fm` environment).
         from aeropredict.zeroshot.evaluation import version_settings, zero_shot_fold
@@ -220,29 +245,52 @@ def save_table(table: pd.DataFrame, stem: Path) -> Path:
 
 
 def merge_results(existing: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
-    """Add ``new`` rows; replace existing rows only for models that were just re-run."""
+    """Add ``new`` rows; replace existing rows only for the candidates that were just re-run.
+
+    Rows are matched on model and feature mode when both tables have the column, so a
+    normalized run (``+opnorm``) never replaces the raw rows of the same model (ADR 015).
+    """
     if existing is None or existing.empty:
         return new
-    kept = existing.loc[~existing["model"].isin(new["model"].unique())]
+    if "feature_mode" in existing and "feature_mode" in new:
+        pairs = pd.MultiIndex.from_frame(new[["model", "feature_mode"]]).unique()
+        current = pd.MultiIndex.from_frame(existing[["model", "feature_mode"]])
+        kept = existing.loc[~current.isin(pairs)]
+    else:
+        kept = existing.loc[~existing["model"].isin(new["model"].unique())]
     return pd.concat([kept, new], ignore_index=True)
 
 
 def run_cv(
-    data: DataConfig, config: TrainingConfig, models: Sequence[str] = MODEL_NAMES
+    data: DataConfig,
+    config: TrainingConfig,
+    models: Sequence[str] = MODEL_NAMES,
+    operating_conditions: str = "raw",
 ) -> dict[str, pd.DataFrame]:
     """Evaluate the chosen models under the configured protocol using official training data.
 
     Results are merged into the saved tables: only rows of the models run here are replaced,
     so earlier baselines and other deep models stay. The official NASA test observations and
-    terminal labels are never opened here.
+    terminal labels are never opened here. ``operating_conditions="normalized"`` z-scores
+    sensors within inferred flight conditions inside every fold (ADR 015); ``"raw"`` is the
+    unchanged pipeline.
     """
+    if operating_conditions not in OPERATING_CONDITIONS:
+        raise ValueError(f"operating_conditions must be one of {OPERATING_CONDITIONS}")
+    normalized = operating_conditions == "normalized"
+    if normalized and set(models) & {*ZS_MODELS, *ZS2_MODELS}:
+        raise ValueError("Zero-shot models do not support operating-condition normalization")
     train_path = raw_paths(data.raw_dir, data.subset)[0]
     raw = load_observations(train_path)
     validate_observations(raw, SUBSETS[data.subset][0])
     train = add_training_rul(raw, config.rul_cap)
     predictions, metrics = [], []
     for fold in protocol_folds(train, config):
-        fold_predictions, fold_metrics = evaluate_fold(fold, config, models)
+        if normalized:
+            fold = normalize_fold(fold)
+        fold_predictions, fold_metrics = evaluate_fold(
+            fold, config, models, SUFFIX if normalized else ""
+        )
         predictions.append(fold_predictions)
         metrics.append(fold_metrics)
         LOGGER.info(

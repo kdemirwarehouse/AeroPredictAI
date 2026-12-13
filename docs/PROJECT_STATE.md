@@ -221,6 +221,21 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 - **Still no win**: foundation models gain only 2.3 to 4.8 cycles and remain 24 to 46 cycles behind the straight line and below the Dummy baseline (43.13); they predict late in every band and 70 to 90% of their cutoffs still read RUL 200. Intervals cover 8.8 to 11.2% instead of 80%.
 - **Limits**: one subset, one percentile fixed in advance, one run per model; the linear HI plus first-passage rule caps even a perfect forecaster at about the Dummy level.
 
+## Day 3 · Operating-condition normalization (FD002, FD004) · 2026-12-13
+
+[ADR 015](DECISIONS.md), written before any code. KMeans (k = 6, fitting engines only) infers the flight condition from the three settings; each sensor is z-scored within its condition before the constant-sensor filter. It recovered the six documented conditions exactly. Official tests closed. One float-noise bug in the zero-spread rule was found from a numerical failure and fixed before any reported result (all normalized runs repeated).
+
+| Subset | Family | Raw RMSE | Normalized RMSE | Paired difference [95% CI] |
+| --- | --- | ---: | ---: | --- |
+| FD002 | XGBoost temporal piecewise | 22.15 | 20.49 | −1.66 [−2.04, −1.29] |
+| FD002 | MLP | 25.85 | 21.04 | −4.81 [−5.56, −3.98] |
+| FD004 | XGBoost temporal piecewise | 22.86 | 21.06 | −1.79 [−2.19, −1.42] |
+| FD004 | MLP | 26.20 | 20.16 | −6.04 [−7.00, −5.08] |
+
+- **GRU (normalized only)**: 19.72 ± 0.84 on FD002 and 19.84 ± 1.24 on FD004, 1st in both cards; FD004 MLP (+0.28 [−0.18, +0.75]) is not separable from it.
+- **Difficulty**: after normalization the models are 0.8 to 2.6 cycles worse than on FD001 (raw: up to 7.7 for the MLP). Normalization helped in all ten paired comparisons, most for the MLP and near failure (MLP 0-30 RMSE 20.1 to 6.8 on FD002).
+- **Run**: nothing skipped; XGBoost about 4 minutes per variant, MLP about 1 minute, GRU 20 and 55 minutes. Code: `features/operating_conditions.py`, `evaluate_cv.py --operating-conditions normalized`, `scripts/evaluate_opnorm_report.py`.
+
 ## Day 3 · Complete · 2026-12-12
 
 Day 3 added five observation studies on FD001 and FD003 while the Day 2 selection (GRU, ADR 008) and the FD001 official test stayed as they were; the FD003 official test is unopened. The CNN's weakness was not the BatchNorm padding bug (ADR 009; `cnn_v2` 25.96 against 26.10), the Transformer is 5th at 20.49 and PatchTST was too slow to run (ADR 010), the GRU's conformal intervals reach their nominal coverage on FD001 (80.8% and 90.8% in CV, 91.0% on the test) but cover only 61% and 69% on FD003 (ADR 011 and 012), the FD001 models lose 7.7 to 77.7 RMSE cycles on FD003 (ADR 012), and zero-shot foundation models through a health index, as designed in advance, do not even beat a straight line and rank 23 to 27 of 27 (ADR 013). Open questions for later days: tuning (Day 6), a better HI and failure threshold for the foundation models, why the trees transfer best, and the official FD003 evaluation.

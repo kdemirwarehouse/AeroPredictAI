@@ -12,7 +12,13 @@ from aeropredict.config import (
     load_training_config,
 )
 from aeropredict.evaluation.benchmark import make_benchmark_card
-from aeropredict.evaluation.cross_validation import DEEP_MODELS, ZS2_MODELS, ZS_MODELS, run_cv
+from aeropredict.evaluation.cross_validation import (
+    DEEP_MODELS,
+    OPERATING_CONDITIONS,
+    ZS2_MODELS,
+    ZS_MODELS,
+    run_cv,
+)
 from aeropredict.models.baseline import MODEL_NAMES
 from aeropredict.utils.logger import configure_logging
 
@@ -33,6 +39,12 @@ def main() -> None:
         choices=(*MODEL_NAMES, *DEEP_MODELS, *ZS_MODELS, *ZS2_MODELS),
         default=list(MODEL_NAMES),
         help="Models to run (default: the baselines). Results are merged into saved tables.",
+    )
+    parser.add_argument(
+        "--operating-conditions",
+        choices=OPERATING_CONDITIONS,
+        default="raw",
+        help="normalized z-scores sensors within KMeans flight conditions (ADR 015, FD002/FD004)",
     )
     parser.add_argument(
         "--quick",
@@ -61,7 +73,7 @@ def main() -> None:
     if args.card_only:
         _write_card(data.metrics_dir(), config)
         return
-    results = run_cv(data, config, args.models)
+    results = run_cv(data, config, args.models, args.operating_conditions)
     logging.getLogger(__name__).info(
         "Completed CV",
         extra={"details": {"subset": data.subset, "protocol": config.protocol.name}},
