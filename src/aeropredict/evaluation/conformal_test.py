@@ -1,7 +1,8 @@
 """Score the selected conformal method once on the official test endpoints (ADR 011).
 
 The calibration uses all GRU out-of-fold residuals; the method comes from
-``conformal_selection.json`` and is never changed after seeing the test result.
+``conformal_selection.json`` (ADR 011) or ``conformal_v2_selection.json`` (ADR 016) and is never
+changed after seeing the test result.
 """
 
 import json
@@ -11,6 +12,7 @@ import pandas as pd
 
 from aeropredict.evaluation.conformal import (
     LEVELS,
+    METHODS_V2,
     interval_metrics,
     make_calibration,
     predict_bounds,
@@ -18,6 +20,7 @@ from aeropredict.evaluation.conformal import (
 from aeropredict.evaluation.conformal_cv import (
     CANDIDATES,
     SELECTION_FILE,
+    SELECTION_FILE_V2,
     candidate_oof,
     load_oof,
 )
@@ -25,6 +28,8 @@ from aeropredict.evaluation.conformal_cv import (
 TEST_PREDICTIONS = "day2_official_test_predictions.csv"
 RESULT_FILE = "day3_conformal_test.json"
 INTERVALS_FILE = "day3_conformal_test_intervals.csv"
+RESULT_FILE_V2 = "day4_conformal_test.json"
+INTERVALS_FILE_V2 = "day4_conformal_test_intervals.csv"
 
 
 def score_endpoints(
@@ -47,17 +52,16 @@ def score_endpoints(
     return frame, metrics
 
 
-def run_conformal_test(
-    directory: Path, force: bool = False, expected_endpoints: int = 100, model: str = "gru"
+def _score_official(
+    directory: Path,
+    method: str,
+    result_name: str,
+    intervals_name: str,
+    expected_endpoints: int,
+    model: str,
+    extra: dict | None = None,
 ) -> dict:
-    """Run the one-time official scoring; refuse to repeat it without ``force``."""
-    result_path = directory / RESULT_FILE
-    if result_path.exists() and not force:
-        raise FileExistsError(
-            "The conformal official test was already scored; pass --force to redo"
-        )
-    selection = json.loads((directory / SELECTION_FILE).read_text(encoding="utf-8"))
-    method = selection["selected"]
+    """Calibrate on all OOF residuals, score the endpoints of ``model``, and write both outputs."""
     oof = candidate_oof(load_oof(directory), CANDIDATES[model])
     calibration = make_calibration(oof["predicted_rul"], oof["true_rul"], oof["unit_id"].to_numpy())
     predictions = pd.read_csv(directory / TEST_PREDICTIONS)
@@ -68,7 +72,7 @@ def run_conformal_test(
     keep = ["unit_id", "cycle", "rul", "predicted_rul"] + [
         c for c in frame if c.startswith(("lower_", "upper_"))
     ]
-    frame[keep].to_csv(directory / INTERVALS_FILE, index=False)
+    frame[keep].to_csv(directory / intervals_name, index=False)
     summary = {
         "method": method,
         "model": model,
@@ -81,6 +85,53 @@ def run_conformal_test(
             "Calibration residuals come from fold models; test predictions come from the "
             "three-seed model fitted on all 100 engines, so intervals may be conservative."
         ),
+        **(extra or {}),
     }
-    result_path.write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    (directory / result_name).write_text(json.dumps(summary, indent=1), encoding="utf-8")
     return summary
+
+
+def run_conformal_test(
+    directory: Path, force: bool = False, expected_endpoints: int = 100, model: str = "gru"
+) -> dict:
+    """Run the one-time official scoring of ADR 011; refuse to repeat it without ``force``."""
+    if (directory / RESULT_FILE).exists() and not force:
+        raise FileExistsError(
+            "The conformal official test was already scored; pass --force to redo"
+        )
+    selection = json.loads((directory / SELECTION_FILE).read_text(encoding="utf-8"))
+    return _score_official(
+        directory, selection["selected"], RESULT_FILE, INTERVALS_FILE, expected_endpoints, model
+    )
+
+
+def run_conformal_v2_test(
+    directory: Path,
+    method: str,
+    force: bool = False,
+    expected_endpoints: int = 100,
+    model: str = "gru",
+) -> dict:
+    """Run the one-time official scoring of ADR 016 for the selected challenger.
+
+    Refuses before reading any official file when the selection file keeps M1, when ``method``
+    differs from the selected one, or when ``day4_conformal_test.json`` exists and ``force`` is off.
+    """
+    if method not in METHODS_V2:
+        raise ValueError(f"Unknown method {method!r}; expected one of {list(METHODS_V2)}")
+    selected = json.loads((directory / SELECTION_FILE_V2).read_text(encoding="utf-8"))["selected"]
+    if selected == METHODS_V2[0]:
+        raise ValueError("ADR 016 kept M1: the official test is not opened for it")
+    if method != selected:
+        raise ValueError(f"ADR 016 selected {selected!r}, not {method!r}; refusing to score it")
+    if (directory / RESULT_FILE_V2).exists() and not force:
+        raise FileExistsError("The ADR 016 official test was already scored; pass --force to redo")
+    return _score_official(
+        directory,
+        method,
+        RESULT_FILE_V2,
+        INTERVALS_FILE_V2,
+        expected_endpoints,
+        model,
+        {"adr": 16},
+    )
