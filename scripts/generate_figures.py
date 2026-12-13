@@ -25,6 +25,7 @@ def main() -> None:
             "transfer",
             "zeroshot",
             "anomaly",
+            "faults",
         ),
         default="all",
     )
@@ -48,6 +49,10 @@ def main() -> None:
         generate_transfer_figures(data)
     if args.stage == "anomaly":
         print(*generate_anomaly_figures(data), sep="\n")
+    if args.stage == "faults":
+        from aeropredict.robustness.figures import generate_fault_figures
+
+        print(*generate_fault_figures(data), sep="\n")
     if args.stage == "zeroshot":
         # Needs the optional foundation-model environment (.venv-fm); imported only here.
         from aeropredict.zeroshot.figures import generate_zeroshot_figures
