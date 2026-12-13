@@ -1,6 +1,7 @@
 """Regenerate exploratory and baseline figures from local data and results."""
 
 from aeropredict.config import dataset_parser, load_data_config, load_training_config
+from aeropredict.evaluation.anomaly_figures import generate_anomaly_figures
 from aeropredict.evaluation.benchmark_figures import generate_benchmark_figures
 from aeropredict.evaluation.conformal_figures import generate_conformal_figures
 from aeropredict.evaluation.diagnostics import generate_evaluation_figures
@@ -23,6 +24,7 @@ def main() -> None:
             "conformal",
             "transfer",
             "zeroshot",
+            "anomaly",
         ),
         default="all",
     )
@@ -44,6 +46,8 @@ def main() -> None:
         generate_conformal_figures(data)
     if args.stage == "transfer":
         generate_transfer_figures(data)
+    if args.stage == "anomaly":
+        print(*generate_anomaly_figures(data), sep="\n")
     if args.stage == "zeroshot":
         # Needs the optional foundation-model environment (.venv-fm); imported only here.
         from aeropredict.zeroshot.figures import generate_zeroshot_figures

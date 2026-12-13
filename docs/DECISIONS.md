@@ -452,3 +452,95 @@ Run after the CV results and the selection were committed and pushed (`python sc
 ### ADR 016 final status
 
 M4 is the default interval method for the GRU bundle: `day2_selected_conformal.json` stores the method name `m4_normalized`, and the M1 calibration is kept as `day2_selected_conformal_m1.json`. `DeepBundle.predict_interval(observations, level, method=...)` accepts any method name over the stored residuals, so M1 stays selectable. If a better GRU replaces this one, rerun `evaluate_conformal.py`; the v2 rule may choose differently. **Status: Accepted.**
+
+
+## ADR 017 · Anomaly detection: health score and out-of-distribution alert
+
+- **Context**. ADR 012 showed that FD001-fitted models make large errors in the dangerous direction on one inferred group of FD003 engines (cluster B, 43 engines): the FD001 conformal intervals covered 69% instead of 90% and nothing in the system noticed. ADR 015 showed that raw FD002 and FD004 observations look nothing like FD001 because of the flight conditions. This ADR pre-registers two uses of unsupervised anomaly detectors and measures them separately: (1) a **health score** for one engine over its life, and (2) an **out-of-distribution (OOD) warning** that says "this input does not resemble what I was trained on, do not trust the prediction". Written and pushed before any code or number. **No official test file is opened** (FD001 to FD004 tests and RUL label files stay closed; no row is added to the test ledger). **No RUL model is refitted**: the GRU predictions of ADR 012 are read as they are.
+- **Input (both detectors)**. The same causal window as the GRU: the last W = 30 cycles of the sensors kept by the fitting-engine filter (`WindowBuilder`, ADR 007), median-imputed and standardised with parameters fitted on the fitting engines only. FD001 keeps 15 sensors, so a window has 30 × 15 = 450 values. Histories shorter than 30 cycles are edge-padded with the engine's first observation, as for the GRU.
+  - **Isolation Forest** sees a summary per window and sensor: last value, mean, least-squares slope over the 30 steps, and standard deviation (4 × 15 = 60 features).
+  - **Autoencoder** sees the flattened window (450 values).
+- **Models (settings fixed now, never tuned)**.
+  - `IsolationForest(n_estimators=200, contamination="auto", random_state=42)` from scikit-learn; the anomaly score is `-score_samples` (larger = more anomalous).
+  - Autoencoder: PyTorch MLP 450 → 64 → 8 → 64 → 450 (the input width is `W × sensors`), ReLU between layers and a linear output, MSE loss, AdamW (learning rate 1e-3, weight decay 1e-4 as in `deep.weight_decay`), 30 epochs, batch size 256, seed 42, shuffled batches, no early stopping and no validation data. The anomaly score is the mean squared reconstruction error of a window. `torch` is imported only inside the autoencoder; without it only Isolation Forest runs.
+  - Both detectors share a `fit(windows)` / `score(windows)` interface (higher score = more anomalous).
+- **Use 1 · health score**.
+  - *Fit*: the detector is fitted on the **healthy windows** of the fitting engines only, meaning windows that end in cycles 1 to 30 of an engine (30 per engine; edge-padded windows included, since the first full window ends at cycle 30). Every later window of a fitting engine is not seen.
+  - *Score*: the raw score of a window is converted to a **health score in [0, 1]** by its empirical percentile among the healthy fitting scores (fraction of healthy scores at or below it); 0 is as healthy as the healthy windows, 1 is more anomalous than all of them. The **alarm threshold** is the 99th percentile of the healthy fitting scores (scores in-sample, which is slightly optimistic); an alarm is a raw score strictly above it.
+  - *Measured on validation engines* (ADR 006, repeat 0 × 5 folds, each fold's fitting engines fit scaling and detector; every engine is validated once, 100 in total):
+    1. **Spearman correlation** between the health score and the true RUL at the protocol cutoffs (5 per engine, true RUL 5 to 200), per fold and pooled; a good score is strongly negative. A second value uses the RUL capped at 125 (the training target).
+    2. **Monotonicity per engine**: Spearman correlation between health score and cycle over the engine's whole trajectory (every cycle, each window built only from current and earlier cycles). Mean and median over engines.
+    3. **Lead time**: the true RUL at the **first alarm** of the whole trajectory (cycles before failure; engines with no alarm are counted separately and have lead time 0). Also the lead time of the first **sustained alarm** (the first cycle that starts 5 consecutive alarm cycles), and the share of engines whose first alarm comes at true RUL above 125.
+    4. **False-alarm rate**: the share of points with true RUL above 125 that raise an alarm, both at the protocol cutoffs and over every cycle of the validation trajectories. Also the alarm rate in cycles 1 to 30 of validation engines (healthy by construction, out-of-sample).
+  - *Deliberate deviation from "evaluation points are the protocol cutoffs"*: with 5 cutoffs per engine, a lead time and a per-engine monotonicity cannot be measured, because they are properties of a trajectory. So the Spearman correlation and the cutoff-based false-alarm rate use the protocol cutoffs as asked, while monotonicity, lead time, and the trajectory false-alarm rate use all cycles of the validation engines. Both kinds of numbers are reported and labelled.
+- **Use 2 · OOD warning**.
+  - *Fit*: the detector is fitted on **all windows** of the fitting engines (every cycle, so degradation counts as "familiar"). *Threshold*: the 99th percentile of the fitting scores (in-sample); a **warning** is a raw score strictly above it.
+  - *Scenarios* (cutoffs are the ADR 006 protocol cutoffs of the subset's training engines, true RUL 5 to 200, 5 per engine and repeat):
+    - **S1** FD001 validation engines (repeat 0 × 5 folds, detector refitted per fold). The warning rate is the false-alarm rate and should be low.
+    - **S2** FD003 training engines, 3 repeats × 100 engines × 5 cutoffs (the cutoffs of ADR 012), scored with the FD001 sensors and scaling; the ADR 012 inferred clusters A (57 engines) and B (43 engines), read from `transfer_clusters.csv`, are reported separately.
+    - **S3** FD002 training engines, 3 repeats × 260 engines × 5 cutoffs, **raw** (no operating-condition normalization), scored with the FD001 sensors and scaling. The warning rate should be very high.
+    - For S2 and S3 the scaler and the detector are fitted **once on all 100 FD001 training engines**. FD003 and FD002 never enter any fit, scaling, or threshold.
+  - Warning rates carry a 95% engine-level bootstrap interval (1,000 resamples of engines, seed 42).
+- **Main question · does the warning foresee a large RUL error?** The GRU transfer predictions of ADR 012 on the FD003 training engines (`transfer_predictions.csv`, model `gru`, true RUL ≤ 150 as in ADR 012) are split by whether the S2 warning fires at their cutoff, for each detector. For each group: number of points, RMSE, bias (prediction − truth; positive means too late, the dangerous direction), and the coverage of the FD001 **M4 conformal interval at 90%** (ADR 016, calibration from `day2_selected_conformal.json`, no recalibration) with the share of points below the lower bound. A 95% engine-level bootstrap interval is given for each group RMSE. Also reported: the Spearman correlation of the anomaly score with the signed error and with the absolute error, and the same table per inferred cluster. **Selective prediction**: if only unwarned points were predicted, the RMSE, bias, and M4 coverage of what remains, the share of points given up, and for reference the RMSE of the same number of points dropped at random (mean of 1,000 draws, seed 42).
+- **Reporting rules**. Every number is reported as observed. The 99th percentile, W, the seeds, and the architectures are not changed after seeing a result; if something fails (for example a threshold that never fires) it is reported as a result. Both detectors are shown side by side and no winner is declared by this ADR.
+- **Compute rule**. If the whole task is projected to take more than 45 minutes, stop, report the times, and wait. The autoencoder should take no more than a few minutes per fold (expected seconds: about 16,000 windows × 30 epochs).
+- **Alternatives**. One-class SVM, a variational autoencoder, Mahalanobis distance on the window summary, fitting the detector with validation or target data (defeats the OOD purpose), per-engine thresholds, learned thresholds, and using the future of a trajectory for scoring (not causal). Not run.
+- **Trade-offs and risks**. "First 30 cycles are healthy" is an assumption: FD001 degradation starts at a random cycle, and early windows are edge-padded (zero spread and slope), so healthy scores of padded windows differ from mid-life scores. Thresholds are percentiles of in-sample scores, so out-of-sample false-alarm rates can exceed 1%. Windows of one engine are strongly correlated, so cutoff-level rates overstate the effective sample size; intervals resample engines. The inferred clusters are exploratory (ADR 012) and were defined from end-of-life behaviour. FD002 raw is expected to be flagged because its operating conditions move every sensor, not because of degradation; S3 is a sanity check of the detector, not evidence about faults. One seed per detector.
+- **Status**. Accepted; results are recorded below once computed.
+
+### ADR 017 results
+
+Command: `python scripts/evaluate_anomaly.py` (3 min 10 s in total on the reference CPU: health 48 s, OOD 116 s, the rest loading and scoring; no budget problem), then `python scripts/generate_figures.py --subset FD001 --stage anomaly`. Outputs in `artifacts/metrics/FD001/`: `anomaly_health.{json,md}`, `anomaly_ood.{json,md}`, and the per-point CSVs (local). No official test file of any subset was opened (so no ledger row), no RUL model was refitted, and no setting above was changed after a result. A PyTorch warning about `float(loss)` was removed in the code (`loss.item()`); it did not change any number.
+
+**Time.** Isolation Forest fits in 1 to 2 s per fold on 2,400 healthy windows and 2 to 5 s on all windows. The autoencoder takes 2 s per fold on the healthy windows (28 s for the first fold, which includes torch start-up) and about 14 s per fold on all windows (about 16,500), 18 s for the 100-engine fit. Well inside "a few minutes per fold".
+
+**Use 1 · health score** (100 FD001 validation engines, repeat 0 × 5 folds, cutoff metrics at 5 cutoffs per engine, trajectory metrics at every cycle):
+
+| Metric | Isolation Forest | Autoencoder |
+| --- | ---: | ---: |
+| Spearman, health vs true RUL (cutoffs, pooled; per fold) | −0.70 (−0.70 ± 0.03) | −0.50 (−0.50 ± 0.08) |
+| Spearman vs RUL capped at 125 | −0.72 | −0.51 |
+| Per-engine monotonicity (Spearman with cycle), mean / median | 0.67 / 0.71 | 0.54 / 0.64 |
+| Engines with an alarm | 100% | 100% |
+| Lead time of the first alarm, median (mean) | 48 (66) cycles | 23 (36) cycles |
+| Sustained alarm (5 consecutive cycles): share, median lead | 100%, 42 cycles | 97%, 25 cycles |
+| First alarm already at true RUL > 125 | 10% of engines | 7% of engines |
+| False alarm at true RUL > 125, cutoffs (160 points) | 0.0% | 1.2% |
+| False alarm at true RUL > 125, all cycles | 0.5% | 2.0% |
+| Alarm rate in cycles 1–30 of validation engines (out-of-sample) | 1.2% | 2.1% |
+| Alarm rate in the last 30 cycles | 98.7% | 68.0% |
+
+- **Reading**. Both scores rise toward failure and both alarm every engine before it fails. The Isolation Forest tracks the true RUL clearly better (−0.70 against −0.50) and alarms earlier (median 48 against 23 cycles before failure) with fewer false alarms at RUL above 125, so on every measure of use 1 it is ahead; the autoencoder is a weaker health indicator. The score saturates at 1.0 in the last roughly 40 cycles (the percentile map cannot exceed 1), so the monotonicity is limited by ties, and the Isolation Forest curve is noisy cycle to cycle (the figure shows three engines). A single alarm is not a reliable trigger: 7 to 10% of engines have a first alarm very early (a false alarm in the healthy phase), which is what the sustained rule is for. Out-of-sample alarm rates in cycles 1–30 (1.2% and 2.1%) are close to the 1% implied by the threshold, so the in-sample threshold is only slightly optimistic.
+
+**Use 2 · OOD warning rate** (95% engine-bootstrap interval; protocol cutoffs; detectors fitted on all windows; threshold = 99th percentile of the fitting scores; thresholds on the FD001 100-engine fit: IF 0.583, autoencoder 0.644):
+
+| Scenario | Points | Isolation Forest | Autoencoder |
+| --- | ---: | ---: | ---: |
+| S1 FD001 validation (false-alarm rate) | 500 | 0.2% [0.0, 0.6] | 1.4% [0.4, 2.6] |
+| S2 FD003, all engines | 1,500 | 11.6% [8.9, 14.9] | 43.4% [34.4, 53.3] |
+| S2-A FD003 cluster A (57 engines) | 855 | 0.6% [0.0, 1.8] | 2.6% [0.2, 6.4] |
+| S2-B FD003 cluster B (43 engines) | 645 | 26.2% [22.8, 30.4] | 97.5% [94.1, 100.0] |
+| S3 FD002 raw | 3,900 | 100.0% [99.9, 100.0] | 99.9% [99.9, 100.0] |
+
+By true-RUL band, cluster B: Isolation Forest 100% (0–30), 33% (30–80), 5% (80–150), 11% (150+); autoencoder 100%, 100%, 96%, 96%. Cluster A stays at 0 to 5% for both in every band.
+
+- **Reading**. Both detectors behave as designed at the two ends: almost silent on FD001 validation engines (0.2% and 1.4%) and always on for raw FD002. On FD003 they separate the ADR 012 clusters: cluster A, which transfers without loss, is nearly silent, and cluster B, where the GRU fails, is flagged. They differ in how: the **autoencoder flags cluster B at every age** (96 to 100% even at RUL above 150), so it sees that these engines are different from the start; the **Isolation Forest flags cluster B late** (5 to 11% above RUL 80, 100% in the last 30 cycles), so on those engines it behaves more like a health alarm than an engine-type detector. S3 is a sanity check only: the raw FD002 observations move every sensor with the flight condition.
+
+**Main question · does the warning foresee a large GRU error on FD003?** (S2 detectors, GRU transfer predictions of ADR 012, true RUL ≤ 150, 1,193 points; M4 90% interval from the FD001 calibration, no recalibration; RMSE with 95% engine-bootstrap interval; bias = prediction − truth, positive = too late):
+
+| Detector | Group | Points (share) | RMSE [95% CI] | Bias | M4 90% coverage | Below lower bound |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| — | all points | 1,193 | 35.3 [31.6, 39.3] | +12.0 | 74.3% | 20.5% |
+| Isolation Forest | warned | 157 (13%) | 73.3 [67.2, 80.1] | +65.6 | 8.3% | 91.1% |
+| Isolation Forest | unwarned | 1,036 (87%) | 24.9 [22.5, 27.7] | +3.8 | 84.3% | 9.8% |
+| Autoencoder | warned | 491 (41%) | 50.9 [47.1, 54.9] | +31.8 | 49.7% | 47.0% |
+| Autoencoder | unwarned | 702 (59%) | 17.5 [16.2, 18.8] | −1.9 | 91.5% | 2.0% |
+
+- **Selective prediction** (predict only when there is no warning). Isolation Forest: gives up 13.2% of the points; RMSE 35.3 → 24.9 (dropping the same number of points at random: 35.3) and coverage 74.3% → 84.3% (random: 74.2%). Autoencoder: gives up 41.2%; RMSE 35.3 → 17.5 (random: 35.3) and coverage 74.3% → 91.5% (random: 74.2%), which is the nominal 90% and about the in-domain GRU RMSE (17.84, ADR 012).
+- **Yes, the warning marks where the large errors are.** Warned points have a bias of +66 (Isolation Forest) and +32 (autoencoder) cycles, all in the dangerous direction (for 91% and 47% of them the true RUL is below the interval's lower bound); the conformal guarantee is gone there (8% and 50% coverage) and is restored among unwarned points (84% and 91.5%). The Spearman correlation of the raw score with the signed error is 0.46 (IF) and 0.43 (AE), with the absolute error 0.43 and 0.55.
+- **The two detectors fail differently.** Isolation Forest warnings are few and precise (13% of points, RMSE 73) but miss most of cluster B in the early part of life: its unwarned set still contains 335 cluster B points with RMSE 35.6, bias +15.4, and 69.6% coverage. The autoencoder warns on 98% of cluster B (477 of 487 points) and 2% of cluster A, so its "unwarned" set is almost purely cluster A (692 of 702 points, RMSE 17.6, coverage 91.3%). Selective prediction with the autoencoder therefore means refusing to predict on practically all of cluster B, which is why it looks so good. Its 41% refusal rate is the share of cluster B in the evaluation points, not a ranking of difficulty inside an engine group.
+- **Per cluster**. Cluster A: warnings are rare (5 and 14 points), so the group RMSE figures there rest on one or a few engines and their intervals are not informative. Cluster B warned: IF 152 points (RMSE 73.0, bias +65.2, coverage 8.6%), AE 477 points (RMSE 50.9, bias +31.6, coverage 49.5%). Full per-cluster tables are in `anomaly_ood.md`.
+
+**Limitations.** (1) A single source and target pair (FD001 to FD003), one GRU, and 100 FD003 engines of which 43 are in cluster B, so group figures rest on few engines (the intervals resample engines and are wide for small groups; with 5 or 14 warned points in cluster A they say nothing). (2) The warning is evaluated at the cutoff itself with causal windows: it flags that the input looks unfamiliar when the error is made, it is not a warning issued a number of cycles before the error, and its lead time was not measured on FD003. (3) The clusters were defined after the fact from end-of-life sensor slopes (ADR 012) and are not fault labels; whether the detectors recognise the fan fault mode was not tested. (4) A warning detects unfamiliar input, not a wrong prediction: the autoencoder's 2% warning rate in cluster A shows some warnings on engines where the GRU is fine, and the Isolation Forest's 9.8% unwarned below-lower-bound rate shows errors without a warning. (5) Thresholds are in-sample percentiles of the detector's own fitting windows; S1 and the out-of-sample first-30-cycle alarm rate show the optimism is small (1.2% and 2.1% against 1%). (6) The health score assumes the first 30 cycles are healthy, uses edge-padded windows in the early cycles, saturates at 1.0 near failure, and one seed per detector was run. (7) The autoencoder is untuned; the Isolation Forest summary has 60 features. A different architecture or a different 99% rule is a new experiment. (8) S3 raw FD002 is a sanity check: the detectors see the operating conditions, not degradation. (9) Detector comparison is descriptive; both runs use fixed settings, and the official FD003 test is still unopened.
+
+**Status: Accepted.**
