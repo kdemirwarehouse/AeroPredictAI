@@ -199,7 +199,9 @@ def attach_models(
     report: dict = {"seconds": {}, "skipped": {}, "projection_minutes": None}
     ran: list[str] = []
     wanted = [name for name in TRAIN_ORDER if name in models]
-    for position, name in enumerate(wanted):
+    for position, name in enumerate(list(wanted)):
+        if name not in wanted:  # dropped by the compute rule: never trained
+            continue
         fold_seconds = []
         for index, ctx in enumerate(contexts):
             entry = load_or_fit(name, ctx, config, cache)
@@ -227,11 +229,6 @@ def attach_models(
                     wanted = wanted[: position + 1]
         report["seconds"][name] = fold_seconds
         ran.append(name)
-        if name not in wanted:
-            break
-    for name in wanted:
-        if name not in ran:
-            ran.append(name)
     for ctx in contexts:
         for name in ran:
             ctx.clean[name] = ctx.predict(name, ctx.raw, ctx.mask)

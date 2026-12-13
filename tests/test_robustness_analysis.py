@@ -91,3 +91,32 @@ def test_sensor_sets_and_top_pairs() -> None:
     table = pd.DataFrame({"sensor": ["s4", "s2", "s21", "s7"], "rmse_increase": [3, 2, 1, 0]})
     assert top_pairs(table) == [("s4", "s2"), ("s4", "s21"), ("s2", "s21")]
     assert sensor_sets(["s2", "s4"], [("s2", "s4")]) == [("s2",), ("s4",), ("s2", "s4")]
+
+
+def test_compute_rule_skips_models_after_the_first_gru_fold(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from aeropredict.robustness import experiment
+
+    trained: list[tuple[str, int]] = []
+
+    def fake_load(name, ctx, config, cache):
+        trained.append((name, ctx.fold.fold))
+        return {"regressor": name, "pipeline": name, "seconds": 600.0, "cached": False}
+
+    class Context(SimpleNamespace):
+        def predict(self, name, raw, mask):
+            return np.zeros(1)
+
+    monkeypatch.setattr(experiment, "load_or_fit", fake_load)
+    contexts = [
+        Context(fold=SimpleNamespace(fold=i), models={}, clean={}, raw=None, mask=None)
+        for i in range(5)
+    ]
+    ran, report = experiment.attach_models(
+        contexts, None, None, ["xgboost", "gru", "lstm", "mlp"], 60.0, progress=lambda m: None
+    )
+    assert ran == ["xgboost", "gru"]
+    assert {name for name, _ in trained} == {"xgboost", "gru"}
+    assert set(report["skipped"]) == {"lstm", "mlp"} and report["projection_minutes"] > 60
+    assert all("lstm" not in ctx.models and "mlp" not in ctx.models for ctx in contexts)
