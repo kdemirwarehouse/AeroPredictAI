@@ -131,7 +131,12 @@ def faults_stage(args: argparse.Namespace) -> None:
             "points": skipped_points(contexts),
             "timings": timings,
             "skipped_models": {
-                **{m: "not requested" for m in TRAIN_ORDER if m not in args.models},
+                **{
+                    m: "skipped by the ADR 018 compute rule: the 60 minute budget was used up "
+                    "by the fold-model reproduction (see the ADR addendum)"
+                    for m in TRAIN_ORDER
+                    if m not in args.models
+                },
                 **training["skipped"],
             },
         },
