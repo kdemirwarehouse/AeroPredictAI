@@ -187,3 +187,67 @@ def test_deep_regressor_default_target_is_unchanged(fleet) -> None:
         .predict(labelled, rows)
     )
     np.testing.assert_array_equal(default, explicit)
+
+
+def _synthetic_predictions(rng: np.random.Generator) -> pd.DataFrame:
+    """Two candidates on identical cutoffs; the onset one is worse by a fixed bias."""
+    rows = []
+    for repeat in range(2):
+        for fold in range(3):
+            for unit in range(fold * 4, fold * 4 + 4):
+                truth = rng.uniform(5, 190, size=5)
+                for model, mode, target, bias in (
+                    ("gru", "window", "piecewise", 0.0),
+                    ("gru_onset", "window", "onset", 20.0),
+                ):
+                    for rul in truth:
+                        rows.append((unit, fold, repeat, 10, rul, model, mode, target, rul + bias))
+    columns = [
+        "unit_id",
+        "fold",
+        "repeat",
+        "cutoff_cycle",
+        "true_rul",
+        "model",
+        "feature_mode",
+        "target",
+        "predicted_rul",
+    ]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def test_cap_summary_counts_clipped_and_unalarmed_engines() -> None:
+    from aeropredict.evaluation.onset_report import summarize_caps
+
+    caps = pd.DataFrame(
+        {
+            "unit_id": [1, 2, 3, 4],
+            "lifetime": [150, 200, 250, 300],
+            "onset_cycle": [140, 120, 10, np.nan],
+            "onset_rul": [10, 80, 240, np.nan],
+            "cap": [80.0, 80.0, 200.0, 125.0],
+            "alarmed": [True, True, True, False],
+            "clipped": [True, False, True, False],
+            "repeat": 0,
+            "fold": 0,
+        }
+    )
+    summary = summarize_caps(caps)
+    assert summary["never_alarmed"] == 1
+    assert summary["clipped_low"] == 1 and summary["clipped_high"] == 1
+    assert summary["cap_equal_125"] == 1 and summary["cap_above_125"] == 1
+
+
+def test_family_comparison_is_paired_and_signed_onset_minus_fixed() -> None:
+    from aeropredict.evaluation.onset_report import FAMILIES, compare_family
+
+    predictions = _synthetic_predictions(np.random.default_rng(0))
+    config = small_config()
+    fixed_key, onset_key = FAMILIES["GRU"]
+    result = compare_family(predictions, fixed_key, onset_key, config.protocol, config.seed)
+    main = result["main"]
+    assert main["rmse_fixed"] == pytest.approx(0.0, abs=1e-9)
+    assert main["rmse_onset"] == pytest.approx(20.0)
+    assert main["diff"] == pytest.approx(20.0)
+    assert main["ci_low"] <= main["diff"] <= main["ci_high"]
+    assert result["bands"]["150+"]["bias_onset"] == pytest.approx(20.0)
