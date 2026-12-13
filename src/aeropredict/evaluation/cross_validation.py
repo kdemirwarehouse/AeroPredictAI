@@ -10,9 +10,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from aeropredict.anomaly.onset import caps_by_unit, onset_caps
 from aeropredict.config import DataConfig, TrainingConfig
 from aeropredict.data.ingestion import SUBSETS, load_observations, raw_paths
-from aeropredict.data.preprocessing import add_training_rul
+from aeropredict.data.preprocessing import add_engine_capped_rul, add_training_rul
 from aeropredict.data.splitting import (
     multi_cutoff_endpoints,
     repeated_group_folds,
@@ -36,6 +37,11 @@ TARGETS = ("linear", "piecewise")
 CANDIDATE = ["model", "feature_mode", "target"]
 OPERATING_CONDITIONS = ("raw", "normalized")
 RUL_BANDS = (0, 25, 50, 100, 150, 201)
+LABEL_CAPS = ("fixed", "onset")
+ONSET_MODELS = ("xgboost", "mlp", "gru")  # ADR 019: families re-trained with engine caps
+ONSET_COLUMN = "rul_onset"
+ONSET_TARGET = "onset"
+ONSET_SUFFIX = "_onset"
 
 
 @dataclass(frozen=True)
@@ -89,6 +95,17 @@ def normalize_fold(fold: Fold) -> Fold:
     )
 
 
+def onset_fold(fold: Fold, config: TrainingConfig) -> tuple[Fold, pd.DataFrame]:
+    """Return the fold with engine-specific onset labels on its fitting engines (ADR 019).
+
+    The onset detector sees ``fold.fitting`` only. Validation rows and the scored cutoffs are
+    returned untouched, so evaluation keeps using the raw uncapped true RUL.
+    """
+    caps = onset_caps(fold.fitting, config)
+    labelled = add_engine_capped_rul(fold.fitting, caps_by_unit(caps), ONSET_COLUMN)
+    return dataclasses.replace(fold, fitting=labelled), caps
+
+
 def _record(
     fold: Fold,
     key: dict[str, str],
@@ -131,13 +148,21 @@ def evaluate_fold(
     config: TrainingConfig,
     models: Sequence[str] = MODEL_NAMES,
     mode_suffix: str = "",
+    label_cap: str = "fixed",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Fit sensor selection, imputation, scaling, and models on fitting engines only.
 
     ``models`` may mix baseline names and deep names (see ``DEEP_MODELS``). Returns
     long-format cutoff predictions and per-candidate metrics for the fold. ``mode_suffix`` is
     appended to the feature mode of tabular and deep rows (``+opnorm`` for ADR 015).
+    ``label_cap="onset"`` (ADR 019) trains XGBoost (temporal), MLP, and GRU on the engine-specific
+    ``rul_onset`` column that ``onset_fold`` adds to ``fold.fitting``; rows are named
+    ``<model>_onset`` and target ``onset``. ``"fixed"`` is the unchanged pipeline.
     """
+    if label_cap not in LABEL_CAPS:
+        raise ValueError(f"label_cap must be one of {LABEL_CAPS}")
+    if label_cap == "onset":
+        return _evaluate_onset_fold(fold, config, models, mode_suffix)
     unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS) - set(ZS_MODELS) - set(ZS2_MODELS)
     if unknown:
         raise ValueError(f"Unknown models {sorted(unknown)}")
@@ -190,6 +215,54 @@ def evaluate_fold(
             name, fold.fitting, fold.validation, points, config
         )
         add({"model": name, **key}, estimate, timing, columns)
+    return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
+
+
+def _evaluate_onset_fold(
+    fold: Fold, config: TrainingConfig, models: Sequence[str], mode_suffix: str
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """ADR 019 branch of ``evaluate_fold``: same features, folds, and seeds; only the label differs."""
+    unsupported = set(models) - set(ONSET_MODELS)
+    if unsupported:
+        raise ValueError(f"label_cap='onset' supports {ONSET_MODELS}, not {sorted(unsupported)}")
+    if ONSET_COLUMN not in fold.fitting:
+        raise ValueError("Fold has no onset labels; build it with onset_fold")
+    points = fold.endpoints
+    predictions, scores = [], []
+
+    def add(key: dict[str, str], estimate: np.ndarray, extra: dict[str, float] | None = None):
+        frame, score = _record(fold, key, estimate, extra)
+        predictions.append(frame)
+        scores.append(score)
+
+    if "xgboost" in models:
+        generator = EngineFeatures(config, "temporal").fit(fold.fitting)
+        x_fit = generator.transform(fold.fitting)
+        x_validation = generator.transform(fold.validation).loc[points.index]
+        model = make_regressor("xgboost", config).fit(x_fit, fold.fitting[ONSET_COLUMN])
+        key = {
+            "model": "xgboost_temporal" + ONSET_SUFFIX,
+            "feature_mode": "temporal" + mode_suffix,
+            "target": ONSET_TARGET,
+        }
+        add(key, predict_nonnegative(model, x_validation))
+    for name in (name for name in ("mlp", "gru") if name in models):
+        from aeropredict.deep.training import DeepRegressor  # needs the optional `dl` extra
+
+        seed = config.seed + 1000 * fold.repeat + fold.fold
+        network = DeepRegressor(name, config, seed, target_column=ONSET_COLUMN).fit(fold.fitting)
+        training = {
+            "fit_seconds": network.fit_seconds_,
+            "epochs": network.epochs_run_,
+            "best_epoch": network.best_epoch_,
+            "parameters": network.n_parameters_,
+        }
+        key = {
+            "model": name + ONSET_SUFFIX,
+            "feature_mode": "window" + mode_suffix,
+            "target": ONSET_TARGET,
+        }
+        add(key, network.predict(fold.validation, points.index), training)
     return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
 
 
@@ -266,6 +339,7 @@ def run_cv(
     config: TrainingConfig,
     models: Sequence[str] = MODEL_NAMES,
     operating_conditions: str = "raw",
+    label_cap: str = "fixed",
 ) -> dict[str, pd.DataFrame]:
     """Evaluate the chosen models under the configured protocol using official training data.
 
@@ -273,8 +347,16 @@ def run_cv(
     so earlier baselines and other deep models stay. The official NASA test observations and
     terminal labels are never opened here. ``operating_conditions="normalized"`` z-scores
     sensors within inferred flight conditions inside every fold (ADR 015); ``"raw"`` is the
-    unchanged pipeline.
+    unchanged pipeline. ``label_cap="onset"`` (ADR 019) re-labels each fold's fitting engines with
+    engine-specific caps from the fold's own fitting engines and runs only XGBoost, MLP, and GRU.
     """
+    if label_cap not in LABEL_CAPS:
+        raise ValueError(f"label_cap must be one of {LABEL_CAPS}")
+    onset = label_cap == "onset"
+    if onset and (set(models) - set(ONSET_MODELS)):
+        raise ValueError(f"label_cap='onset' supports {ONSET_MODELS} only")
+    if onset and operating_conditions != "raw":
+        raise ValueError("label_cap='onset' does not support operating-condition normalization")
     if operating_conditions not in OPERATING_CONDITIONS:
         raise ValueError(f"operating_conditions must be one of {OPERATING_CONDITIONS}")
     normalized = operating_conditions == "normalized"
@@ -284,12 +366,15 @@ def run_cv(
     raw = load_observations(train_path)
     validate_observations(raw, SUBSETS[data.subset][0])
     train = add_training_rul(raw, config.rul_cap)
-    predictions, metrics = [], []
+    predictions, metrics, cap_tables = [], [], []
     for fold in protocol_folds(train, config):
         if normalized:
             fold = normalize_fold(fold)
+        if onset:
+            fold, caps = onset_fold(fold, config)
+            cap_tables.append(caps.assign(repeat=fold.repeat, fold=fold.fold))
         fold_predictions, fold_metrics = evaluate_fold(
-            fold, config, models, SUFFIX if normalized else ""
+            fold, config, models, SUFFIX if normalized else "", label_cap
         )
         predictions.append(fold_predictions)
         metrics.append(fold_metrics)
@@ -329,6 +414,10 @@ def run_cv(
         "bands": error_by_rul_band(predictions_table),
     }
     save_table(predictions_table, stem)
+    if cap_tables:
+        pd.concat(cap_tables, ignore_index=True).to_csv(
+            output / f"onset_caps_cv{suffix}.csv", index=False
+        )
     for name in ("metrics", "summary", "bands"):
         results[name].to_csv(output / f"cv_{name}{suffix}.csv", index=False)
     return results

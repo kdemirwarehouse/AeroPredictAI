@@ -48,10 +48,17 @@ class DeepRegressor:
     plus the endpoint row labels and returns non-negative RUL estimates in cycles.
     """
 
-    def __init__(self, architecture: str, config: TrainingConfig, seed: int | None = None) -> None:
+    def __init__(
+        self,
+        architecture: str,
+        config: TrainingConfig,
+        seed: int | None = None,
+        target_column: str = TARGET_COLUMN,
+    ) -> None:
         self.architecture = architecture
         self.config = config
         self.seed = config.seed if seed is None else seed
+        self.target_column = target_column
 
     def fit(self, fitting: pd.DataFrame, epochs: int | None = None) -> "DeepRegressor":
         """Train with AdamW and MSE, restoring the best early-stopping epoch.
@@ -149,5 +156,5 @@ class DeepRegressor:
         if stride > 1:
             keep = ((subset["cycle"] - 1) % stride == 0).to_numpy()
             subset, windows, mask = subset.loc[keep], windows[keep], mask[keep]
-        target = subset[TARGET_COLUMN].to_numpy(dtype=np.float32) / self.config.rul_cap
+        target = subset[self.target_column].to_numpy(dtype=np.float32) / self.config.rul_cap
         return (torch.from_numpy(windows), torch.from_numpy(mask)), torch.from_numpy(target)
