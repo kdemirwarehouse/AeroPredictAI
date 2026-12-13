@@ -128,7 +128,7 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 [ADR 010](DECISIONS.md). Observation only: the GRU selection (ADR 008) and the official test are untouched. Full protocol, 15 folds.
 
 - **transformer** (70,081 parameters): main RMSE (true RUL ≤ 150) 20.49 ± 1.65, **5th of 22**, level with Random Forest temporal (20.50) and behind GRU 17.33, LSTM 17.92, MLP 18.43, XGBoost 19.58. ΔRMSE vs best +3.18 [+2.45, +3.90].
-- **patchtst** (69,057 parameters, 9 patches): **not run**. One fold took 544 s (38 epochs), so 15 folds would take about 2 to 2.5 hours, over the 45-minute rule; waiting for approval.
+- **patchtst** (69,057 parameters, 9 patches): full run done on 2026-12-13, see below. Main RMSE **18.85 ± 1.98**, **4th**, ΔRMSE vs GRU +1.55 [+0.96, +2.13]; 499 s per fold (7,479 s in total).
 - **RUL bands** (RMSE / bias in cycles, true RUL ≤ 150):
 
 | Band | GRU | MLP | transformer |
@@ -139,7 +139,25 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 
   The transformer loses mostly near failure: it predicts late in the two lower bands and about as early as the others in the top one.
 - **Training versus early-stopping error** (fold 0, eval mode, cycles): transformer 10.3 → 15.8 (gap 5.5), MLP 9.7 → 15.7 (6.1), GRU 12.6 → 13.3 (0.7), CNN 6.0 → 21.4 (15.4, ADR 009). So the transformer has a moderate generalisation gap like the MLP and none of the CNN's overfitting; it also has a smooth curve (mean epoch jump 0.78 cycles, CNN 2.6). It stops early (17.6 epochs on average, best 11.6, against 30.7 / 24.8 for the GRU) and is not as accurate on training windows as on the recurrent ones, which suggests slow learning under shared settings rather than memorisation. One fold and one seed.
-- **Training time**: transformer 61 s per fold, 918 s in total (GRU 2,848 s, LSTM 902 s, MLP 18 s). PatchTST about 540 s per fold.
+- **Training time**: transformer 61 s per fold, 918 s in total (GRU 2,848 s, LSTM 902 s, MLP 18 s). PatchTST 499 s per fold on average, 7,479 s in total.
+
+## Day 3 · PatchTST full run · 2026-12-13
+
+[ADR 010 addendum](DECISIONS.md). `evaluate_cv.py --subset FD001 --models patchtst` ran all 15 folds with the unchanged ADR 010 settings; the official test was not used and the GRU selection stands.
+
+| Rank | Model | Main RMSE | ΔRMSE vs GRU [CI] |
+| ---: | --- | ---: | --- |
+| 1 | GRU | 17.33 ± 1.53 | — |
+| 2 | LSTM | 17.92 ± 1.10 | +0.55 [0.00, +1.12] |
+| 3 | MLP | 18.43 ± 1.61 | +1.08 [+0.49, +1.69] |
+| 4 | **PatchTST** | **18.85 ± 1.98** | **+1.55 [+0.96, +2.13]** |
+| 5 | XGBoost temporal piecewise | 19.58 ± 1.72 | +2.26 [+1.27, +3.21] |
+| 6 | Transformer | 20.49 ± 1.65 | +3.18 [+2.45, +3.90] |
+
+- **Bands** (RMSE / bias): 0-30: 9.5 / +2.3, 30-80: 19.8 / +10.7, 80-150: 20.7 / −6.8 (GRU 5.5, 17.2, 20.1). It trails the GRU mostly near failure and ties it in 80-150.
+- **Memorisation**: train 10.8 against early-stopping 14.2 cycles (gap 3.4; GRU 0.7, Transformer 5.5, CNN 15.4). Mild overfitting, smooth curve, 33.5 epochs on average, so it does not stop early like the Transformer.
+- **Why slow**: 499 s per fold against 61 s (Transformer) and 190 s (GRU). The channel-independent design turns each window into 15 sequences of 9 patches (about 15 times more series per batch) and it also trains about twice as many epochs as the Transformer.
+- **Limits**: one seed per fold, untuned, paired interval against the MLP and XGBoost not computed.
 
 ## Day 3 · Conformal prediction intervals · 2026-12-12
 
@@ -186,6 +204,22 @@ Branch `fix/day3-cnn-diagnosis`, [ADR 009](DECISIONS.md). The official test was 
 - **Intervals.** The approximate 80% bands cover 5.4 to 7.7% of true RUL (≤150) with widths 27 to 41 cycles, and 92 to 94% of true RULs fall below the lower bound. ADR 011's GRU M1 conformal 80% interval covers 80.8% with width 44.4 and 8.4% below the lower bound. Quantile-path crossings are not a calibrated first-passage distribution.
 - **Setup and time.** All three packages installed (about 4, 3, and 10 minutes) after resolving a pin conflict: `uni2ts` pins `torch<2.5`, `numpy~=1.26`, and an old pandas, which broke Chronos-2 and the project; reinstalling newer versions fixed it and left `pip check` warnings. Weights downloaded without a token (2.5 to 5.4 minutes each). `--quick` took 27, 55, 79, and 192 s, so every full run ran under the 45-minute rule. Model cards do not mention C-MAPSS but also do not list every pretraining series, so contamination is unverified. Short context (fewer than 10 cycles) affects only 10 of 1,215 cutoffs.
 - **Limits.** One subset, simulated data, one HI and threshold fixed in advance, one run per model, Moirai outside its declared dependency versions.
+
+## Day 3 · Zero-shot v2 · 2026-12-13
+
+[ADR 014](DECISIONS.md), written and pushed before any code. A separate labelled experiment motivated by ADR 013 (whose results are unchanged): the only change is the failure threshold, now the 90th percentile of the fitting engines' end-of-life smoothed HI instead of the median. Same HI, horizon 200, models, protocol (15 folds), official test unopened.
+
+| Candidate | v2 RMSE | v1 RMSE | Rank of 32 |
+| --- | ---: | ---: | ---: |
+| zs2_hi_linear | 71.19 ± 2.94 | 75.97 | 23 |
+| zs2_chronos2_cov | 95.20 ± 3.35 | 97.54 | 25 |
+| zs2_chronos2_uni | 100.66 ± 3.22 | 104.25 | 27 |
+| zs2_moirai2 | 112.56 ± 4.03 | 116.44 | 29 |
+| zs2_timesfm25 | 116.96 ± 2.68 | 120.03 | 31 |
+
+- **Threshold effect**: 91.0% of fitting engines now cross before failure (50.3% in v1), on average 6.5 cycles early. The ceiling test (RUL from the true future HI) falls from RMSE 93.4 to **42.7** (10.5% never cross, bias +7.3).
+- **Still no win**: foundation models gain only 2.3 to 4.8 cycles and remain 24 to 46 cycles behind the straight line and below the Dummy baseline (43.13); they predict late in every band and 70 to 90% of their cutoffs still read RUL 200. Intervals cover 8.8 to 11.2% instead of 80%.
+- **Limits**: one subset, one percentile fixed in advance, one run per model; the linear HI plus first-passage rule caps even a perfect forecaster at about the Dummy level.
 
 ## Day 3 · Operating-condition normalization (FD002, FD004) · 2026-12-13
 

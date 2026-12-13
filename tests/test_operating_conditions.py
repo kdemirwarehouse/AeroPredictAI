@@ -134,3 +134,8 @@ def test_float_noise_spread_counts_as_constant_within_a_condition() -> None:
     shifted = fitting.iloc[:1].copy()
     shifted[SENSORS[3]] += 0.04  # one unseen value must not become a z-score of 1e10
     assert abs(normalizer.transform(shifted)[SENSORS[3]].iloc[0]) < 1.0
+
+
+def test_zero_shot_models_reject_normalization() -> None:
+    with pytest.raises(ValueError, match="Zero-shot"):
+        run_cv(None, load_training_config(), ("zs2_hi_linear",), "normalized")  # type: ignore[arg-type]

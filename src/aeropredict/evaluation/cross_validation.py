@@ -29,6 +29,7 @@ LOGGER = logging.getLogger(__name__)
 ZS_MODELS = tuple(
     f"zs_{name}" for name in ("hi_linear", "chronos2_uni", "chronos2_cov", "timesfm25", "moirai2")
 )
+ZS2_MODELS = tuple(name.replace("zs_", "zs2_", 1) for name in ZS_MODELS)
 DEEP_MODELS = ("mlp", "lstm", "gru", "cnn", "cnn_v2", "transformer", "patchtst")
 MODES = ("snapshot", "temporal")
 TARGETS = ("linear", "piecewise")
@@ -137,7 +138,7 @@ def evaluate_fold(
     long-format cutoff predictions and per-candidate metrics for the fold. ``mode_suffix`` is
     appended to the feature mode of tabular and deep rows (``+opnorm`` for ADR 015).
     """
-    unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS) - set(ZS_MODELS)
+    unknown = set(models) - set(MODEL_NAMES) - set(DEEP_MODELS) - set(ZS_MODELS) - set(ZS2_MODELS)
     if unknown:
         raise ValueError(f"Unknown models {sorted(unknown)}")
     points = fold.endpoints
@@ -179,14 +180,16 @@ def evaluate_fold(
             estimate,
             training,
         )
-    for name in (name for name in ZS_MODELS if name in models):
+    for name in (name for name in (*ZS_MODELS, *ZS2_MODELS) if name in models):
         # Foundation-model imports stay inside aeropredict.zeroshot (optional `fm` environment).
-        from aeropredict.zeroshot.evaluation import KEY, zero_shot_fold
+        from aeropredict.zeroshot.evaluation import version_settings, zero_shot_fold
+
+        key = version_settings(name)[2]
 
         estimate, columns, timing = zero_shot_fold(
             name, fold.fitting, fold.validation, points, config
         )
-        add({"model": name, **KEY}, estimate, timing, columns)
+        add({"model": name, **key}, estimate, timing, columns)
     return pd.concat(predictions, ignore_index=True), pd.DataFrame(scores)
 
 
@@ -275,6 +278,8 @@ def run_cv(
     if operating_conditions not in OPERATING_CONDITIONS:
         raise ValueError(f"operating_conditions must be one of {OPERATING_CONDITIONS}")
     normalized = operating_conditions == "normalized"
+    if normalized and set(models) & {*ZS_MODELS, *ZS2_MODELS}:
+        raise ValueError("Zero-shot models do not support operating-condition normalization")
     train_path = raw_paths(data.raw_dir, data.subset)[0]
     raw = load_observations(train_path)
     validate_observations(raw, SUBSETS[data.subset][0])
