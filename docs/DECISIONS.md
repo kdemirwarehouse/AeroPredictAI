@@ -747,3 +747,70 @@ Commands: `python scripts/evaluate_cv.py --subset FD001 --models xgboost --label
 - **Alternatives**. Learning the thresholds with the target fold included (leaks), per-engine thresholds, a replacement cost that depends on the lifetime, a rule that uses the interval width as a second signal, a rolling or renewal simulation with new engines after maintenance, and retraining the RUL models with a cost-aware loss (all excluded here).
 - **Trade-offs and risks**. 100 engines per scenario; one repeat of fold models and one seed per fold; the GRU of S2 is a three-seed model while its calibration and its `tau` come from single-seed fold models of FD001; the cost model is a stylised renewal process with a single failure cost and a fixed planning time, and it ignores that real maintenance has opportunity and inventory costs; the oracle needs the true lifetime and is a bound, not a policy; FD001 and FD003 are simulated data; thresholds are selected on 80 engines (S1) or 100 engines (S2), so they are noisy, and the bootstrap does not include that noise.
 - **Status**. Accepted; the results are recorded below once computed.
+
+
+
+### ADR 020 results
+
+Commands: `python scripts/evaluate_maintenance.py --stage predictions --scenarios S1`, the same for `S2`, then `--stage simulate`, then `python scripts/generate_figures.py --subset FD001 --stage maintenance`. Outputs (local): `artifacts/metrics/FD001/maintenance_{cycle_predictions,outcomes,selections}.csv`, `maintenance_results.{json,md}`, `maintenance_cache_meta.json`, `artifacts/metrics/FD003/maintenance_cycle_predictions.csv`, and four figures in `artifacts/figures/FD001/`. No official test file was opened (no ledger row), no RUL model was trained (the cached ADR 018 fold models were loaded; the ADR 012 XGBoost was refitted in seconds), and no pre-registered setting changed after a result. The only addition is the descriptive paired difference P4 - P1, added after the S2 numbers were seen (marked below). Nothing was skipped.
+
+**Time.** Per-cycle predictions: S1 106 s (20,631 cycles, including the five autoencoder fits), S2 72 s (24,720 cycles; GRU bundle 9 s, XGBoost refit 23 s, autoencoder 29 s). Simulation including 2,000 bootstraps: about 65 s for both scenarios and all five cost ratios. About 4 minutes in total, far inside the 60-minute rule; S2 ran.
+
+**Cache checks.** Largest gap between the cached estimates and the saved references at the protocol cutoffs: S1 GRU 1.5e-5 cycles and XGBoost 1.4e-14 against `cv_predictions` (repeat 0, 500 points); S2 GRU 2.8e-14 and XGBoost 1.4e-14 against `transfer_predictions` (1,458 points). The autoencoder warns on 1.3% of the S1 cycles and 53.3% of the S2 cycles.
+
+**S1 FD001 (100 engines, C_f / C_p = 10; cost per cycle with 95% engine-bootstrap interval; savings captured = (P0 - policy) / (P0 - P5)).**
+
+| Policy | Model | Cost per cycle | Failures | Wasted life (planned) | Savings captured |
+| --- | --- | --- | ---: | ---: | --- |
+| P0 reactive | - | 0.0485 [0.0465, 0.0507] | 100 | - | 0.00 |
+| P1 fixed interval | - | 0.0087 [0.0079, 0.0101] | 1 | 81.1 | 0.91 [0.87, 0.94] |
+| P2 point estimate | GRU / XGBoost | 0.0051 [0.0049, 0.0053] / 0.0051 [0.0049, 0.0053] | 0 / 0 | 10.0 / 10.7 | 0.99 [0.99, 1.00] / 0.99 [0.99, 1.00] |
+| P3 interval lower bound | GRU / XGBoost | 0.0051 [0.0049, 0.0054] / 0.0051 [0.0049, 0.0054] | 0 / 0 | 11.2 / 12.1 | 0.99 / 0.99 |
+| P4 interval + warning | GRU / XGBoost | 0.0054 [0.0051, 0.0056] / 0.0054 [0.0051, 0.0056] | 0 / 0 | 19.6 / 20.2 | 0.99 [0.98, 0.99] / 0.99 [0.98, 0.99] |
+| P5 oracle | - | 0.0049 [0.0047, 0.0051] | 0 | 1.0 | 1.00 |
+
+- **Thresholds chosen on the other folds** (`C_f / C_p = 10`): `T` 125 in four folds and 130 in one (the grid value just below the shortest lifetime, 128), `tau` of P2 = 20 in every fold, `tau` of P3 and P4 = 10 in four folds and 12 in one (XGBoost: 10 in all). The single P1 failure is the 128-cycle engine in the fold that chose `T = 130`.
+- **Reading.** A model-based rule gets 99% of the savings of the oracle: failures are zero and the wasted life is about the planning time (10 cycles: the rule triggers at an estimate of 20 and maintenance comes `L = 10` cycles later). The fixed interval gets 91% but throws away 81 cycles per engine, because it has to stay below the shortest lifetime. P2 against P1: -0.0036 [-0.0051, -0.0027] (GRU). GRU and XGBoost are not separable in cost (P2 difference XGBoost - GRU +0.0000, interval includes 0), although the GRU is the Day 2 selection on RMSE. A threshold rule only uses the estimate near failure, whereas the Day 2 RMSE averages over all cutoffs up to RUL 150; whether the two models differ little near failure was not tested here.
+- **P3 is P2 re-parametrised, as derived before the results.** The M4 calibration constant is `q = 0.328` (GRU) and `0.369` (XGBoost) on all 100 engines, so P3 at `tau = 10` is P2 at `(10 + 10 q) / (1 - q)` = 19.8 (GRU) and 21.7 (XGBoost), and the selected P2 threshold is 20. The paired difference P3 - P2 is +0.00003 [+0.00001, +0.00006] (GRU) and +0.00004 [+0.00002, +0.00005] (XGBoost), a grid effect, not information from the interval.
+- **P4 is slightly worse than P3 in S1** (+0.00023 [+0.00009, +0.00041], about 4.5% of the cost per cycle, both models). The expectation "about equal" was a little off: the autoencoder warns on only 1.3% of cycles but its 5-consecutive-cycle rule fires on **8 of the 100 engines** at some point of their life, and from then on those engines follow `T = 125` and lose about 80 cycles each.
+
+**Cost-ratio sensitivity (S1, cost per cycle; share of engines that fail in brackets when above 0).**
+
+| Policy | 2 | 5 | 10 | 20 | 50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| P0 reactive | 0.0097 | 0.0242 | 0.0485 | 0.0969 | 0.2424 |
+| P1 fixed interval | 0.0074 (9%) | 0.0085 (4%) | 0.0087 (1%) | 0.0094 (1%) | 0.0118 (1%) |
+| P2 point estimate, GRU | 0.0051 | 0.0051 | 0.0051 | 0.0051 | 0.0051 |
+| P3 interval lower bound, GRU | 0.0051 | 0.0051 | 0.0051 | 0.0051 | 0.0051 |
+| P4 interval + warning, GRU | 0.0053 | 0.0053 | 0.0054 | 0.0054 | 0.0054 |
+| P5 oracle | 0.0049 | 0.0049 | 0.0049 | 0.0049 | 0.0049 |
+
+XGBoost is the same except P3 and P4 at `C_f / C_p = 2` (0.0052 and 0.0054, 2% of engines fail). The ratio matters for the fixed interval (it moves to later `T` when failures are cheap: 145 to 155 at ratio 2) and for nothing else in S1: with a model this accurate near failure the failure risk is already zero at the chosen threshold, so a more expensive failure cannot change it. The reactive policy grows linearly with the ratio.
+
+**S2 FD003 transfer (100 engines; thresholds from FD001 only; `C_f / C_p = 10`).**
+
+| Policy | Model | Cost per cycle | Failures | Wasted life (planned) | Savings captured |
+| --- | --- | --- | ---: | ---: | --- |
+| P0 reactive | - | 0.0405 [0.0377, 0.0433] | 100 | - | 0.00 |
+| P1 fixed interval | - | 0.0080 [0.0080, 0.0080] | 0 | 122.2 | 0.89 [0.88, 0.91] |
+| P2 point estimate | GRU / XGBoost | 0.0205 [0.0175, 0.0235] / 0.0209 [0.0179, 0.0239] | 44 / 45 | 10.0 / 10.4 | 0.55 [0.45, 0.65] / 0.54 [0.44, 0.64] |
+| P3 interval lower bound | GRU / XGBoost | 0.0205 [0.0175, 0.0235] / 0.0210 [0.0179, 0.0240] | 44 / 45 | 9.8 / 12.2 | 0.55 / 0.53 |
+| P4 interval + warning | GRU / XGBoost | 0.0062 [0.0059, 0.0066] / 0.0068 [0.0061, 0.0082] | 0 / 1 | 86.6 / 88.6 | 0.94 [0.92, 0.96] / 0.92 [0.88, 0.95] |
+| P5 oracle | - | 0.0041 [0.0038, 0.0043] | 0 | 1.0 | 1.00 |
+
+- **The shift breaks the model-only policies.** With the same thresholds as in S1 (`tau` 20 and 10), 44% (GRU) and 45% (XGBoost) of the FD003 engines fail, and the cost per cycle is four times that of S1 (0.0205 against 0.0051). Of the 44 GRU failures, 43 are the 43 engines of inferred cluster B (all of them fail, for both models and both policies) and 1 is in cluster A (XGBoost: 43 and 2). The estimate on cluster B stays far above the threshold until the engine is gone, the late-prediction behaviour that ADR 012 reported for the GRU on FD003. The ADR 012 transfer ranking gives no cost advantage to XGBoost: GRU and XGBoost are not separable (P2 XGBoost - GRU +0.0004 [-0.0000, +0.0012]). The cost grows with `C_f / C_p`: P2 0.0060 at ratio 2 and 0.0934 at ratio 50 (GRU), close to the reactive 0.2023, so at ratio 2 the model policy is still better than P1, and at ratio 5 and above it is worse.
+- **The warning rescues the system.** The autoencoder rule hands **all 43 cluster-B engines and 4 of the 57 cluster-A engines** to the fixed schedule. P4 brings the failures to 0 (GRU) and 1 (XGBoost) and the cost per cycle to 0.0062 and 0.0068, a drop of 0.0143 [0.0116, 0.0170] (GRU) against P3. It captures 94% and 92% of the oracle's savings against 55% and 53% without the warning. The price is wasted life: on cluster B the engines are taken in at cycle 125 although they live 302 cycles on average (wasted life 177 per engine; the cost per cycle of cluster B is exactly P1's 0.0080 against 0.0033 for the oracle), while cluster A keeps the model-based schedule (P4 0.0053 against the oracle 0.0049).
+- **P4 against P1 on FD003.** P4 - P1 is -0.0018 [-0.0021, -0.0014] for the GRU and -0.0012 [-0.0020, +0.0002] for XGBoost, so the warning beats the fixed interval clearly only for the GRU, and the entire gain comes from cluster A (0.0053 against 0.0080); on cluster B P4 is P1. This comparison was added after the S2 results (the ADR listed P2 - P1, P3 - P2, P4 - P3, and XGBoost - GRU) and is descriptive, not pre-registered.
+- **Why P1 does well on FD003 is partly luck.** Its `T = 125` was chosen on FD001, where the shortest life is 128 cycles, and every FD003 engine lives at least 145 cycles, so no FD003 engine fails (0.0080 = exactly 1/125 per cycle with a zero-width interval). With a threshold chosen for the shorter FD001 lifetimes the fixed interval is safe here by construction and pays for it in 122 cycles of wasted life per engine; a fleet with a shorter-lived fault mode would break it. At ratio 2 the selection moved to `T = 150` and two FD003 engines fail.
+
+**Expectations against outcome.**
+- P0 most expensive and P5 cheapest: met in both scenarios.
+- P1 clearly worse than the model policies for `C_f / C_p >= 5` in S1: met (0.0085 to 0.0118 against 0.0051).
+- P4 about equal to P3 in S1: **not quite** (+4.5%; the warning rate of 1.3% of cycles looked negligible, but the rule fires on 8 engines).
+- In S2 the GRU policies lose a lot: met (44% failures). "XGBoost loses less": **not met**, it loses the same (45% failures, +0.0004 [-0.0000, +0.0012] in cost per cycle).
+- P4 helps most on the engines the autoencoder flags (cluster B): met in the sense that it removes all their failures, but on cluster B it only reproduces P1 (0.0080), it does not beat it.
+- "The savings captured fall as `C_f / C_p` grows for every policy that tolerates failures": **not met**. Savings captured rises with the ratio for P1 (S1 GRU: 0.49, 0.81, 0.91, 0.95, 0.97 for ratio 2 to 50) and for P4 in S2 (GRU 0.57, 0.87, 0.94, 0.97, 0.99), and is flat for P2 and P3 in S2 (0.53 to 0.55). The reason is the denominator: P0 grows linearly with the ratio, so any policy with few failures captures more of a larger gap. The cost per cycle itself rises with the ratio for the policies that fail (P2 and P3 in S2), which is the effect the expectation was after; the metric chosen to express it did not show it.
+
+**Limitations.** (1) 100 engines per scenario, one repeat of fold models, one seed per fold; the bootstrap fixes the thresholds, so the intervals do not cover the noise of selecting them (the chosen `tau` is the same in every fold, which suggests it is stable, but that was not tested). (2) The cost model is a stylised renewal process: one failure cost, one planned cost, a fixed planning time of 10 cycles, no spare-part or opportunity cost, and engines are not renewed during a run. (3) `L = 10` was fixed in advance and not varied: a longer planning time would force an earlier trigger, where the estimates are less accurate, so the S1 gap to the oracle is a result for this `L` only. (4) P3 equals P2 re-parametrised, so the interval adds nothing as a single threshold on its lower bound; using the interval width, or a conformal level tied to the cost ratio, is a new experiment. (5) The autoencoder fallback has one parameter set (5 cycles, 99th percentile) and was not tuned; in S1 it costs 4.5% for eight engines, in S2 it removes about 70% of the cost. (6) S2 is one source and target pair; the GRU of S2 is a three-seed model while its calibration and `tau` come from single-seed fold models; P1's good S2 result depends on FD003 lifetimes being longer than FD001's. (7) Simulated data, FD001 and FD003 training engines only; no official test was opened.
+
+**Status: Accepted.** The decision-level reading is stronger than the RMSE reading in one way and weaker in another: the GRU's 2-cycle RMSE advantage near failure does not show up in cost, and the model-only policy that looked excellent in S1 fails on 44% of FD003 engines unless the unfamiliar-input warning takes it over.
