@@ -29,6 +29,7 @@ def main() -> None:
             "onset",
             "maintenance",
             "shap",
+            "decision_explanations",
             "cost_ranking",
         ),
         default="all",
@@ -73,6 +74,12 @@ def main() -> None:
         if args.subset != "FD001":
             parser.error("the SHAP figure stage uses FD001 and its saved FD003 transfer tables")
         print(*generate_shap_figures(data), sep="\n")
+    if args.stage == "decision_explanations":
+        from aeropredict.explain.decision_figures import generate_decision_figures
+
+        if data.subset != "FD001":
+            parser.error("the decision-explanations figure stage uses the FD001 study summary")
+        print(*generate_decision_figures(data), sep="\n")
     if args.stage == "onset":
         from aeropredict.evaluation.onset_figures import generate_onset_figures
 
