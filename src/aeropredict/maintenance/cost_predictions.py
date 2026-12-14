@@ -121,14 +121,18 @@ def add_cycle_column(base: pd.DataFrame, predictions: pd.DataFrame, model: str) 
     return base.assign(**{column: values})
 
 
-def cutoff_check(cycles: pd.DataFrame, oof: pd.DataFrame, model: str) -> dict:
-    """Compare this candidate's repeat-0 cache with every saved validation cutoff."""
-    expected = oof[
+def _reference_cutoffs(oof: pd.DataFrame, model: str) -> pd.DataFrame:
+    return oof[
         oof["repeat"].eq(0)
         & oof["model"].eq(model)
         & oof["feature_mode"].eq(VARIANTS[model])
         & oof["target"].eq("piecewise")
     ].rename(columns={"cutoff_cycle": "cycle"})
+
+
+def cutoff_check(cycles: pd.DataFrame, oof: pd.DataFrame, model: str) -> dict:
+    """Compare this candidate's repeat-0 cache with every saved validation cutoff."""
+    expected = _reference_cutoffs(oof, model)
     column = f"pred_{model}"
     actual = cycles.loc[cycles["is_cutoff"], [*KEYS, column]]
     matched = expected[[*KEYS, "predicted_rul"]].merge(
@@ -197,6 +201,31 @@ def _fold_files(data: DataConfig, model: str, fold: int) -> tuple[Path, Path]:
     return path, path.with_suffix(".json")
 
 
+def cache_dummy_folds(data: DataConfig, base: pd.DataFrame, oof: pd.DataFrame) -> None:
+    """Extend the cached per-fold Dummy constants to every cycle without another fit."""
+    reference = _reference_cutoffs(oof, "dummy").groupby("fold")["predicted_rul"]
+    if not reference.nunique().eq(1).all() or reference.ngroups != 5:
+        raise ValueError("Dummy must have exactly one saved constant in each of the five folds")
+    constants = reference.first()
+    for fold, cycles in base[KEYS].groupby("fold"):
+        started = perf_counter()
+        path, details = _fold_files(data, "dummy", fold)
+        if not (path.is_file() and details.is_file()):
+            save_csv(path, cycles.assign(pred_dummy=float(constants.loc[fold])))
+            elapsed = perf_counter() - started
+            save_json(
+                details,
+                {
+                    "fold": int(fold),
+                    "seconds": elapsed,
+                    "wall_seconds": elapsed,
+                    "fit_seconds": 0.0,
+                    "restored": False,
+                    "source": "saved CV constant",
+                },
+            )
+
+
 def _run_fold_worker(model: str, fold: int, timeout: float) -> None:
     """Run one worker and stop the entire owned process tree on Windows at the deadline."""
     command = [sys.executable, "-m", __name__, model, str(fold)]
@@ -228,6 +257,7 @@ def build_cycle_cache(data: DataConfig, deadline: float) -> tuple[pd.DataFrame, 
     meta: dict = {"checks": {}, "skipped": {}, "folds": {}}
     for model in BASE:
         meta["checks"][model] = cutoff_check(base, oof, model)
+    cache_dummy_folds(data, base, oof)
     for model in ORDER:
         records, parts = [], []
         meta["folds"][model] = records
