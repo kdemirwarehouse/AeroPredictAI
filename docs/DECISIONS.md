@@ -879,4 +879,27 @@ Mean absolute prediction changes in cycles. All six paired intervals exclude zer
 - **Reproduction.** Each completed family matched all 500 registered cutoffs within the 0.05-cycle tolerance. The maximum differences were below 0.00003 cycles (Dummy exactly zero). The extended cache retained the ADR 020 prediction columns and cycle rows.
 - **Primary result (P2, L = 10, ratio 10).** Random Forest ranked first at 0.005093 cost per cycle [0.004889, 0.005321], followed by GRU at 0.005095 [0.004884, 0.005334] and XGBoost at 0.005111 [0.004904, 0.005347]. All three had zero failures. Random Forest minus GRU was -0.0000021 [-0.0000402, 0.0000353]; no model met the registered Day 6 candidate rule. The eight-family cost-rank Spearman correlations were 0.571 with overall CV RMSE and 0.524 with 0–30 RMSE. The primary hypothesis was not supported in this comparison. P4 ranked GRU, XGBoost, and Random Forest at 0.00536, 0.00537, and 0.00538; all had zero failures and an 8% warning fallback. P1 was 0.00865 and P5 0.00487.
 - **Sensitivity.** At ratio 10 the P2 cost spread grew from 0.00118 at L = 5 to 0.00145, 0.00261, and 0.00568 at L = 10, 20, and 30. The L = 20 and L = 30 rankings both changed from L = 10. At L = 10, increasing the failure-cost ratio from 2 to 50 widened the completed-family cost spread from 0.00080 to 0.00556; ranks changed at ratios 20 and 50. See `artifacts/metrics/FD001/cost_ranking.md` for full tables.
+- **Planning-time rankings (P2, ratio 10).** Each cell shows rank · cost per cycle · number of failures. Costs are rounded to six decimals.
+
+| Family | L = 5 | L = 10 | L = 20 | L = 30 |
+| --- | --- | --- | --- | --- |
+| Linear Regression | 4 · 0.005280 · 0 | 7 · 0.006350 · 2 | 6 · 0.006179 · 1 | 6 · 0.006911 · 2 |
+| Random Forest | 3 · 0.005090 · 0 | 1 · 0.005093 · 0 | 5 · 0.006114 · 1 | 3 · 0.006369 · 1 |
+| XGBoost | 1 · 0.005078 · 0 | 3 · 0.005111 · 0 | 4 · 0.006044 · 1 | 1 · 0.005651 · 0 |
+| MLP | 6 · 0.005633 · 1 | 5 · 0.005663 · 1 | 7 · 0.006689 · 3 | 2 · 0.006207 · 1 |
+| CNN v2 | 8 · 0.006262 · 1 | 8 · 0.006546 · 1 | 8 · 0.008453 · 3 | 8 · 0.011327 · 3 |
+| LSTM | 2 · 0.005082 · 0 | 4 · 0.005618 · 1 | 1 · 0.005847 · 1 | 7 · 0.007142 · 2 |
+| GRU | 5 · 0.005575 · 1 | 2 · 0.005095 · 0 | 2 · 0.005929 · 1 | 5 · 0.006840 · 2 |
+| Transformer | 7 · 0.005747 · 1 | 6 · 0.005748 · 1 | 3 · 0.005955 · 1 | 4 · 0.006495 · 2 |
+
+Reference rows show cost per cycle · failure count.
+
+| Reference | L = 5 | L = 10 | L = 20 | L = 30 |
+| --- | --- | --- | --- | --- |
+| Dummy | 0.048471 · 100 | 0.048471 · 100 | 0.047619 · 0 | 0.032258 · 0 |
+| P1 | 0.008652 · 1 | 0.008652 · 1 | 0.008652 · 1 | 0.008652 · 1 |
+| P5 | 0.004871 · 0 | 0.004871 · 0 | 0.004871 · 0 | 0.004871 · 0 |
+
+- **Lead-time winners and paired differences from GRU.** At L = 5, XGBoost is first; Δ = -0.000497 [-0.001469, -0.000016]. At L = 10, Random Forest is first; Δ = -0.000002 [-0.000040, 0.000035]. At L = 20, LSTM is first; Δ = -0.000082 [-0.000220, 0.000062]. At L = 30, XGBoost is first; Δ = -0.001189 [-0.002869, -0.000029]. Intervals are paired 95% engine bootstrap intervals. The L = 30 XGBoost difference is observational, outside the pre-registered rule; it is not a Day 6 reselection candidate. The reselection rule applies only to the primary L = 10, ratio 10 comparison.
+- **Rank agreement and reading.** Spearman correlation between the L = 10 order and L = 20 is 0.524; between L = 10 and L = 30 it is 0.524. XGBoost rises to first at L = 30, LSTM rises to first at L = 20, GRU falls to fifth at L = 30, and CNN v2 remains eighth.
 - **Verification and limits.** Python 3.12 pytest passed 245 tests with one optional Chronos test skipped; Ruff lint and format checks passed. Three cost-ranking figures were regenerated. Results use one simulated regime, one repeat, 100 validation engines, and thresholds fixed inside engine bootstrap intervals; historical RMSE uses 15 folds while cost uses repeat zero. PatchTST is absent due to the frozen time budget. Day 2 GRU selection is unchanged. No official test set was opened.
