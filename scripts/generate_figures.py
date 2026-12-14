@@ -28,6 +28,7 @@ def main() -> None:
             "faults",
             "onset",
             "maintenance",
+            "shap",
         ),
         default="all",
     )
@@ -59,6 +60,12 @@ def main() -> None:
         from aeropredict.maintenance.figures import generate_maintenance_figures
 
         print(*generate_maintenance_figures(data), sep="\n")
+    if args.stage == "shap":
+        from aeropredict.explain.figures import generate_shap_figures
+
+        if args.subset != "FD001":
+            parser.error("the SHAP figure stage uses FD001 and its saved FD003 transfer tables")
+        print(*generate_shap_figures(data), sep="\n")
     if args.stage == "onset":
         from aeropredict.evaluation.onset_figures import generate_onset_figures
 
