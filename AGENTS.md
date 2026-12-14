@@ -27,6 +27,8 @@ Verify the requested outcome through its normal entry point, run relevant tests,
 
 `main` is protected by a GitHub ruleset: no direct pushes, no force pushes, no deletion, and changes enter only through pull requests. The repository owner merges manually.
 
+These rules apply to every coding agent (Claude Code, Codex, or any other). Tool-specific guards such as .claude/settings.json do not cover other tools, so the rules themselves are binding.
+
 - Start each task from an up-to-date `main` (`git checkout main && git pull`) and open a new branch: `feat/...`, `fix/...`, `docs/...`, or `chore/...` (for example `feat/day2-benchmark-card`).
 - Make small, focused commits and push the branch after every commit.
 - When the work is finished and the checks pass, open a pull request with `gh pr create`. Describe what changed, the commands you ran, and the limitations.

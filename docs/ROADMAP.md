@@ -1,11 +1,23 @@
 # Roadmap
 
-Group future work by the dependency needed to validate the next stage.
-
-| Stage | Planned work | Evidence to proceed |
+| Day | Status | Scope |
 | --- | --- | --- |
-| 2 · Benchmark robustness (done, FD001) | Multi-seed or GroupKFold validation, operating-condition handling for FD002/FD004, failure-mode comparison for FD003/FD004, and MLflow experiment tracking | Reproducible engine-level metrics and stable feature comparisons |
-| 3 · Sequence and foundation models | PatchTST/Transformer (both run), conformal prediction intervals, FD001-to-FD003 transfer, zero-shot Chronos-2, TimesFM, and Moirai on a health index, and an analysis of why the CNN trails (LSTM, GRU, MLP, and CNN baselines already exist) | Fair comparison against Day 1, with consistent endpoint sampling and error analysis |
-| 4 · Diagnostics | Anomaly detection (Isolation Forest and autoencoder done, ADR 017) and sensor fault robustness (done for GRU and XGBoost, ADR 018), engine-specific labels from degradation onset (tested, negative, ADR 019), a cost-based maintenance decision simulator (done, ADR 020), uncertainty and calibration, and explainable AI with SHAP | Documented labels or proxy tasks, false-positive rates, and attribution checks |
-| 5 · Streaming prototype | FastAPI backend, Redis Streams, real-time sensor simulation, Streamlit dashboard, and AI agent integration | Replay tests, bounded latency, and provenance for predictions |
-| 6 · Delivery | Docker, CI/CD, and Google Cloud deployment | Repeatable builds and operational checks for a research prototype |
+| 1 | Complete | Reproducible FD001 baseline, causal features, data audit, and saved model bundle. |
+| 2 | Complete | Repeated grouped CV, sequence models, and a frozen GRU selection before official scoring. |
+| 3 | Complete | CNN diagnosis, Transformer and PatchTST, M1 conformal intervals, FD003 transfer, zero-shot v1/v2, and FD002/FD004 operating-condition normalization. |
+| 4 | Complete | M4 calibration, anomaly warnings, sensor fault tests, onset-based labels, and a maintenance simulator. |
+| 5 | Complete | SHAP faithfulness and fault attribution, cost and planning-time rankings, and bilingual decision cards. |
+| 6 | Planned | Track experiments in MLflow, tune CNN, Transformer, and GRU with Optuna, and register a versioned model bundle with calibration and provenance. |
+| 7 | Planned | Serve the registered bundle with FastAPI. Replay simulated engine histories through Redis Streams and test causal predictions, warning states, response latency, and the versioned decision-explanation schema. |
+| 8 | Planned | Build a Streamlit dashboard for replay, RUL intervals, sensor checks, warnings, and maintenance decisions. Verify that the displayed values match the API response. |
+| 9 | Planned | Integrate an agent that interprets the structured explanations, distinguishes point triggers from warning fallbacks, and cites the evidence and confidence returned by the API. |
+| 10 | Planned | Package with Docker, add CI/CD and replay smoke checks, and deploy the research prototype to Google Cloud. Verify repeatable builds, configuration, and rollback. |
+
+## Day 6 priorities
+
+- Import available ADR 006–023 experiment metadata and saved result summaries into MLflow without rerunning them. At minimum, track new runs with their code revision, subset, fold and seed identifiers, parameters, metrics, and artifact provenance.
+- Use an engine-grouped tuning protocol for the CNN, Transformer, and GRU. Define the Optuna search space, budget, and selection rule in advance. Register versioned checkpoints and calibration with their validation metrics and keep the ADR 008 GRU as the reference.
+- Review the cost observations from ADR 022. No family qualified for reselection at the primary L = 10 and ratio 10 setting. Random Forest was closest at that setting, XGBoost led at L = 5 and 30, and LSTM led at L = 20. Treat those rankings as inputs for a prospective comparison with a defined planning time and paired cost criterion. [ADR 022](DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity).
+- Track 30–80 RUL error and coverage as explicit diagnostics. Define separate studies for longer, slower sensor drift and uncertainty as a distinct policy signal. With fixed calibration, M4 width is determined by the point estimate and the lower-bound trigger in ADR 020 supplies the same ordering. Test whether a measure of uncertainty with information beyond the point estimate improves decisions. [ADR 016](DECISIONS.md#adr-016--conformal-intervals-v2-narrower-near-failure), [ADR 018](DECISIONS.md#adr-018--sensor-fault-robustness), [ADR 020](DECISIONS.md#adr-020--maintenance-decision-simulator).
+
+See the [Day 6 starting point](AGENT_HANDOFF.md#day-6-starting-point) for the existing artifacts and evaluation rules.

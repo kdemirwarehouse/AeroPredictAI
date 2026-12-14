@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Closed Day 5 with a local read-only notebook for conformal intervals, anomaly warnings, sensor faults, maintenance cost, and decision explanations. The README summarizes the saved results and the roadmap and handoff prepare MLflow tracking, Optuna tuning, and model registration for Day 6. No official test was opened and no project model was trained.
+- Updated English and Turkish decision-card text to describe sensor contributions as model evidence (ADR 023). Cards retain the recorded numbers and schema.
+
 - Day 5 decision explanations (ADR 023): added schema 1.0.0, deterministic English and Turkish cards, and `scripts/explain_decisions.py` using saved decisions and matching SHAP caches. Reported 200 FD001 point decisions and 47 FD003 GRU fixed-schedule fallbacks, paired overlap, three-cycle stability, and healthy-mean replacement against 20 random controls. The `decision_explanations` figure stage creates three plots. No official test was opened and no model was refitted.
 
 - ADR 022: added the per-family P2 planning-time rankings, winner comparisons, paired GRU intervals, and rank correlations for L = 5, 10, 20, and 30.

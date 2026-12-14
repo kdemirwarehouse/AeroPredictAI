@@ -255,11 +255,19 @@ def render_text(record: dict, language: Literal["en", "tr"]) -> str:
             if language == "en"
             else f"{cycle}. döngüde bakım önerisi: kalan ömür tahmini {rul} (≤ {threshold})."
         )
-    label = "Main RUL drivers" if language == "en" else "Kalan ömrü düşüren etkenler"
+    label = (
+        "Model evidence for a lower RUL estimate"
+        if language == "en"
+        else "Modelin daha düşük kalan ömür tahmininde dayandığı kanıt"
+    )
     absence = "none" if language == "en" else "yok"
     drivers = ", ".join(_driver_text(driver, language) for driver in record["drivers"]) or absence
     counter = record["counter_evidence"]
-    counter_label = "Counter-evidence" if language == "en" else "Karşı kanıt"
+    counter_label = (
+        "Model evidence for a higher RUL estimate"
+        if language == "en"
+        else "Modelin daha yüksek kalan ömür tahmininde dayandığı kanıt"
+    )
     counter_text = absence if counter is None else _driver_text(counter, language)
     return (
         f"{lead} {label}: {drivers}. {counter_label}: {counter_text}. "
