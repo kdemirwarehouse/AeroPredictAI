@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from aeropredict.maintenance.analysis import bootstrap_draws, summarize
+from aeropredict.maintenance.cost_predictions import KEYS, add_cycle_column
 from aeropredict.maintenance.policies import (
     LEAD,
     FixedInterval,
@@ -302,18 +303,62 @@ def selected(selections: pd.DataFrame, fold: int) -> pd.DataFrame:
     return part[["ratio", "policy", "parameter", "interval"]].reset_index(drop=True)
 
 
-def test_threshold_selection_never_uses_the_target_fold():
+@pytest.mark.parametrize("model, include_interval_outcome", [("gru", True), ("transformer", False)])
+def test_threshold_selection_never_uses_the_target_fold(model, include_interval_outcome):
     base = synthetic_table(seed=1)
     # Fold 0 alone gets other lifetimes, cutoffs, and much noisier estimates (large residuals).
     changed = synthetic_table(seed=1, fold_seeds={0: 777}, fold_noise={0: 60.0})
     assert not base[base["fold"] == 0]["pred_gru"].equals(changed[changed["fold"] == 0]["pred_gru"])
-    _, first = crossfit_s1(base, "gru", ratios=(5, 10))
-    _, second = crossfit_s1(changed, "gru", ratios=(5, 10))
+    if model == "transformer":
+        base = base.assign(pred_transformer=base["pred_gru"] * 0.8)
+        changed = changed.assign(pred_transformer=changed["pred_gru"] * 0.8)
+    _, first = crossfit_s1(
+        base, model, ratios=(5, 10), include_interval_outcome=include_interval_outcome
+    )
+    _, second = crossfit_s1(
+        changed, model, ratios=(5, 10), include_interval_outcome=include_interval_outcome
+    )
     # Target fold 0: its predictions, lifetimes, calibration labels, and outcomes are different,
     # and the thresholds are identical.
     pd.testing.assert_frame_equal(selected(first, 0), selected(second, 0))
     # The other folds do see fold 0, so their thresholds move with it.
     assert any(not selected(first, f).equals(selected(second, f)) for f in (1, 2, 3, 4))
+
+
+def test_adding_candidate_preserves_every_adr020_column():
+    base = synthetic_table(folds=3, per_fold=1)
+    new = base[KEYS].assign(pred_mlp=base["pred_gru"] * 0.8).iloc[::-1]
+    extended = add_cycle_column(base, new, "mlp")
+    pd.testing.assert_frame_equal(extended[base.columns], base)
+    np.testing.assert_array_equal(extended["pred_mlp"], base["pred_gru"] * 0.8)
+    with pytest.raises(ValueError, match="already exists"):
+        add_cycle_column(extended, new, "mlp")
+
+
+@pytest.mark.parametrize("lead", [5, 10, 20, 30])
+def test_ranking_planning_time_matches_causal_simulator(lead):
+    table = synthetic_table(seed=5, folds=3, per_fold=2)
+    table["ae_warning"] = table["cycle"].between(70, 74) & table["unit_id"].eq(1)
+    reference, _ = crossfit_s1(table, "gru", ratios=(10,), lead=lead)
+    added = table.assign(pred_mlp=table["pred_gru"])
+    ranking, choices = crossfit_s1(
+        added, "mlp", ratios=(10,), lead=lead, include_interval_outcome=False
+    )
+    assert "P3" not in set(ranking["policy"])
+    assert "P3" not in set(choices["policy"])
+    pd.testing.assert_frame_equal(
+        ranking.assign(model="gru"),
+        reference[reference["policy"] != "P3"].reset_index(drop=True),
+    )
+    for row in ranking[ranking["policy"] == "P2"].itertuples():
+        values = added.loc[added["unit_id"] == row.unit_id, "pred_mlp"].to_numpy()
+        run = EngineRun(row.unit_id, row.lifetime, values)
+        expected = simulate_engine(PointEstimate(row.tau, lead), run, CostModel(), lead)
+        assert (row.decision_cycle, row.maintenance_cycle, row.planned) == (
+            expected.decision_cycle,
+            expected.maintenance_cycle,
+            expected.planned,
+        )
 
 
 def test_transfer_thresholds_come_only_from_the_source():
