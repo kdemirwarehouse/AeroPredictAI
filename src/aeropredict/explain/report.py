@@ -251,23 +251,25 @@ def markdown(result: dict) -> str:
             f"| {row['model']} | {row['k']} | {row['shap_change']:.2f} | {row['random_change']:.2f} "
             f"| {row['delta']:+.2f} [{row['ci_low']:+.2f}, {row['ci_high']:+.2f}] |"
         )
-    lines += ["", "Absolute additivity residuals in cycles (mean / p95 / max):", ""]
+    lines += ["", "Absolute additivity residuals are in cycles (mean / p95 / max).", ""]
     for model, stats in result["additivity"].items():
         lines.append(
-            f"- {model}: {stats['mean_abs']:.5f} / {stats['p95_abs']:.5f} / {stats['max_abs']:.5f}. "
-            f"Fold rank Spearman: {result['fold_spearman'][model]:.3f}."
+            f"- {model} residuals were {stats['mean_abs']:.5f} / {stats['p95_abs']:.5f} / "
+            f"{stats['max_abs']:.5f}. Fold rank Spearman was {result['fold_spearman'][model]:.3f}."
         )
     if "permutation_spearman" in result:
         lines.append(
-            f"- GRU vs. ADR 018 permutation Spearman: {result['permutation_spearman']:.3f}."
+            f"- The GRU rank had a Spearman correlation of {result['permutation_spearman']:.3f} "
+            "with ADR 018 permutation importance."
         )
     if "last_five_share" in result:
         lines.append(
-            f"- Last five GRU steps: {result['last_five_share']:.1%} of absolute cell attribution."
+            f"- The last five GRU steps accounted for {result['last_five_share']:.1%} "
+            "of absolute cell attribution."
         )
     if "xgboost_non_sensor_mean_abs_shap" in result:
         lines.append(
-            f"- XGBoost cycle and settings combined: "
+            "- The XGBoost cycle and settings together accounted for "
             f"{result['xgboost_non_sensor_mean_abs_shap']:.2f} mean absolute SHAP cycles."
         )
     lines += ["", "## Leading sensors by true RUL band", ""]
@@ -277,37 +279,43 @@ def markdown(result: dict) -> str:
         leaders = ", ".join(
             f"{row.sensor} ({row.mean_abs_shap:.2f})" for row in top.itertuples(index=False)
         )
-        lines.append(f"- {model}, {band} cycles ({int(group['points'].max())} points): {leaders}.")
+        lines.append(
+            f"- For {model} at {band} cycles ({int(group['points'].max())} points), "
+            f"the leading sensors were {leaders}."
+        )
     if result.get("transfer"):
         lines += ["", "## FD003 transfer", ""]
         for model, stats in result["transfer"].items():
             for cluster, metrics in stats["clusters"].items():
                 lines.append(
-                    f"- {model}, cluster {cluster}: near-failure bias {metrics['near_failure_bias']:+.2f} cycles ({metrics['near_failure_points']} points)."
+                    f"- In cluster {cluster}, {model} had a near-failure bias of "
+                    f"{metrics['near_failure_bias']:+.2f} cycles ({metrics['near_failure_points']} points)."
                 )
             gaps = ", ".join(
                 f"{row['sensor']} ({row['near_failure_b_minus_a']:+.2f})"
                 for row in stats["leading_positive_gaps"]
             )
             lines.append(
-                f"- {model}, largest positive B-minus-A signed contributions in cycles: {gaps}."
+                f"- For {model}, the largest positive B-minus-A signed contributions came from "
+                f"{gaps}, in cycles."
             )
     if result.get("faults"):
         lines += ["", "## Single-sensor faults", ""]
         for fault, group in pd.DataFrame(result["faults"]).groupby("fault"):
             lines.append(
-                f"- {fault}: mean paired share change {group['share_change'].mean():+.1f} percentage points. "
-                f"Injected sensor ranks first on {group['faulty_top1'].mean():.1%} of fault instances "
-                f"(clean {group['clean_top1'].mean():.1%})."
+                f"- The {fault} fault changed the injected sensor's mean share by "
+                f"{group['share_change'].mean():+.1f} percentage points. Its attribution ranked "
+                f"first in {group['faulty_top1'].mean():.1%} of instances "
+                f"({group['clean_top1'].mean():.1%} on matched clean inputs)."
             )
     lines += ["", "## Runs and limits", ""]
     for name, seconds in result["timings"].items():
-        lines.append(f"- {name}: {seconds:.1f} s.")
-    lines.extend(f"- Skipped {name}: {reason}." for name, reason in result["skipped"].items())
+        lines.append(f"- {name} took {seconds:.1f} s.")
+    lines.extend(f"- Skipped {name} ({reason})." for name, reason in result["skipped"].items())
     lines += [
         "",
         "Correlated inputs and the choice of reference can alter the rankings. Replacing feature "
         "groups by fitting means may create unusual combinations. FD003 clusters are retrospective. "
-        "These model contributions do not identify physical causes or validate a fault detector.",
+        "These contributions describe the models' responses to their inputs and reference values.",
     ]
     return "\n".join(lines) + "\n"
