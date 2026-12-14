@@ -199,6 +199,18 @@ FD002 and FD004 mix six flight conditions. [ADR 015](docs/DECISIONS.md) adds a p
 
 [ADR 020](docs/DECISIONS.md) (pre-registered) turns the RUL estimates into maintenance decisions and compares policies by cost per cycle instead of RMSE. Every engine is simulated cycle by cycle: a policy sees only the past, a maintenance needs 10 cycles of planning, planned maintenance costs 1 and a failure costs 10 (2 to 50 as sensitivity). On the 100 FD001 validation engines a threshold on the GRU or XGBoost estimate costs 0.0051 per cycle against 0.0049 for an oracle that knows the failure cycle, 0.0087 for a fixed schedule, and 0.0485 for running to failure. The M4 interval lower bound gives the same result as the point estimate (it is a re-scaled estimate). On FD003 with thresholds taken from FD001 the same rule fails on 44% of engines (cost 0.0205); handing the engines flagged by the autoencoder to the fixed schedule brings it back to 0.0062 with no failure. `python scripts/evaluate_maintenance.py --stage predictions`, then `--stage simulate`, then `python scripts/generate_figures.py --stage maintenance`. Simulated data, a stylised cost model, no official test opened.
 
+## Explainability
+
+[ADR 021](docs/DECISIONS.md#adr-021--shap-explanations-and-their-faithfulness) explains saved FD001 XGBoost and GRU fold predictions with SHAP. Near failure, sensor 4 leads for XGBoost and sensor 11 for the GRU. Replacing the highest-attributed sensors with fitting averages changes predictions more than random replacement for both models. The study also examines the saved GRU under FD003 distribution shift and single-sensor faults.
+
+```bash
+python -m pip install -e '.[xai,dl]'
+python scripts/evaluate_shap.py
+python scripts/generate_figures.py --subset FD001 --stage shap
+```
+
+The evaluation reads training histories and trusted saved checkpoints. It writes a local summary, CSVs and reusable raw attribution arrays under `artifacts/metrics/`. The figure command uses those tables without SHAP.
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)

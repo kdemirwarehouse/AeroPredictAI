@@ -829,3 +829,32 @@ XGBoost is the same except P3 and P4 at `C_f / C_p = 2` (0.0052 and 0.0054, 2% o
 - **Limits.** Model attributions depend on the reference distribution and correlated inputs. Whether deletion outperforms random replacement is an empirical question, and mean replacement can form unusual inputs. A high fault attribution measures model sensitivity under the injection. The experiment uses simulated trajectories and one repeat.
 
 - **Status.** Pre-registered before implementation or explanation runs.
+
+### ADR 021 results
+
+Run with `python -m pip install -e '.[xai,dl]'`, `python scripts/evaluate_shap.py`, and `python scripts/generate_figures.py --subset FD001 --stage shap`. The run used SHAP 0.54.1 and saved model weights. The official test inputs and labels stayed closed. The GRU wrapper fixes each cutoff's real-step mask for all 200 reference windows and interpolation draws, so padding receives zero attribution and the reference output is conditional on observed history length. All RUL attributions are in cycles and explain the raw output. Deletion uses the clipped predictions.
+
+**FD001 (405 cutoffs, 100 engines, five folds).** Global mean absolute sensor SHAP was highest for sensors 4 (6.91), 15 (5.21), and 2 (4.24) in XGBoost and 11 (6.13), 14 (5.60), and 4 (5.34) in the GRU. At RUL below 30 (70 points), XGBoost's top three remained 4 (13.22), 15 (9.84), and 2 (7.97). The GRU's top three were 11 (11.25), 4 (8.99), and 2 (8.03), with sensor 14 leading in the 30–80 band (6.31). The last five GRU steps accounted for 36.4% of the absolute cell attribution. Step 29 of 30 had the highest mean absolute cell value, and earlier steps still accounted for 63.6%.
+
+**Faithfulness.** Mean pairwise fold rank Spearman was 0.765 for XGBoost and 0.431 for the GRU. The GRU's pooled rank agreed with ADR 018 permutation importance (Spearman 0.932), with the same three leading sensors. Raw additivity gaps (mean / 95th percentile / max) were 0.000018 / 0.000045 / 0.000084 cycles for TreeSHAP, below the 0.001 tolerance, and 2.76 / 7.92 / 9.62 cycles for expected gradients. The pooled sensor ranking and the quality of an individual reconstruction measure different properties.
+
+| Model | Sensors replaced | SHAP-targeted change | Random change | Paired gap [95% engine interval] |
+| --- | ---: | ---: | ---: | ---: |
+| XGBoost | 1 | 8.00 | 3.07 | +4.93 [4.44, 5.45] |
+| XGBoost | 3 | 16.63 | 7.14 | +9.49 [8.70, 10.28] |
+| XGBoost | 5 | 21.56 | 10.61 | +10.95 [10.06, 11.83] |
+| GRU | 1 | 9.16 | 3.73 | +5.44 [4.83, 6.08] |
+| GRU | 3 | 17.82 | 8.54 | +9.29 [8.17, 10.43] |
+| GRU | 5 | 24.72 | 13.46 | +11.26 [10.07, 12.41] |
+
+Mean absolute prediction changes in cycles. All six paired intervals exclude zero under the registered mean-replacement intervention.
+
+**FD003 shift (398 cutoffs, same population as ADR 012 repeat 0).** The saved three-seed GRU has 234 cutoffs in cluster A and 164 in cluster B. The global leaders are sensors 14, 4, and 2 in A (7.66, 7.14, 6.31 cycles) and 7, 6, and 12 in B (27.94, 27.03, 17.75). At true RUL below 30 the mean prediction bias is +3.10 cycles for A (45 points) and +81.28 for B (28). The five largest positive differences in mean signed SHAP between B and A come from sensors 7 (+59.77), 12 (+36.95), 20 (+16.18), 21 (+10.70), and 2 (+10.52) cycles. Four of these five were flagged as shifted in ADR 012 (7, 12, 20, and 21). Other contributions partly offset them. Sensor 6, second in absolute importance in B, has a negative near-failure B-minus-A contribution. The FD003 XGBoost explanation was skipped because the ADR 012/020 runs cached predictions and TreeSHAP requires the trained trees.
+
+**GRU sensor faults.** There are 400 eligible cutoffs, 15 sensors and two faults (12,000 paired fault instances). Five clean cutoffs precede the 15-cycle injection window. The injected sensor's share of summed absolute sensor attributions rose from 6.7% on matched clean inputs to 58.0% under zeroing (+51.3 percentage points) and 56.3% under 1.05× scale (+49.7 points). Its contribution ranked first on 92.6% and 95.5% of fault instances, respectively (clean 6.7%). The largest gains were sensor 9 under zeroing (+75.7 points, first in 100%) and sensor 14 under scale (+63.0 points, first in 100%). Sensor 8 ranked first on 66.0% of its zero faults and sensor 20 on 82.0% of its scale faults. The model often attributes much of the change to the injected sensor under these two fault sizes.
+
+**Runtime and cache.** Cold FD001 XGBoost took 11.5 s, clean GRU 135.2 s, and FD003 GRU transfer 312.7 s. The serial projection for faults exceeded the first run's remaining budget. The resume (`--budget-minutes 49`) reused all clean and transfer attributions and evaluated the five fault folds on three independent CPU workers in 25.7 minutes. The two reference commands took 33.8 minutes combined. The background and gradient draw counts remained 200. The local compressed arrays retain point keys, reference keys, provenance and signed attributions for Prompt 5.2.
+
+**Limits.** The experiment covers simulated trajectories, a single repeat, one background draw per fold, and one source-target pair. The bootstrap holds the models, backgrounds, and random deletion controls fixed. Correlated inputs and the reference distribution affect attribution. Group replacement can create unusual input combinations. FD003 cluster labels use end-of-life information. The raw faults can span many training standard deviations, and fault localization was evaluated only for the two registered magnitudes. Signed contributions describe the model output around its reference and provide no independent evidence on the physical fault mechanism.
+
+**Verification.** The maximum discrepancy from the ADR 020 clipped prediction cache was under 0.00002 cycles for both FD001 models and the FD003 GRU. Ruff lint and format checks passed. The Python 3.12 test run passed 239 tests, with one optional Chronos test skipped. All five figures regenerated from the local tables.
