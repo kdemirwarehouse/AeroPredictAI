@@ -25,10 +25,8 @@ from aeropredict.maintenance.policies import (
     LEAD,
     FixedInterval,
     History,
-    IntervalLowerBound,
     IntervalWithWarning,
     Oracle,
-    PointEstimate,
     Policy,
     warning_run_end,
 )
@@ -420,18 +418,31 @@ class FoldMatrices:
     life: NDArray
 
 
+def _first_below_matrix(
+    signals: Sequence[NDArray], lead: int
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """First threshold crossings over TAU_GRID and the corresponding maintenance cycles."""
+    thresholds = np.asarray(TAU_GRID)
+    decided = np.zeros((len(signals), len(thresholds)), dtype=np.int64)
+    for row, signal in enumerate(signals):
+        crossed = np.asarray(signal)[:, None] <= thresholds
+        if len(signal):
+            decided[row] = np.where(crossed.any(axis=0), crossed.argmax(axis=0) + 1, 0)
+    return decided, np.where(decided > 0, decided + lead, 0)
+
+
 def _grid_matrices(runs: Sequence[EngineRun], lead: int) -> FoldMatrices:
     """P1 and P2 matrices (they need no interval)."""
     return FoldMatrices(
         list(runs),
         maintenance_matrix(runs, lambda t: FixedInterval(int(t)), T_GRID, lead),
-        maintenance_matrix(runs, lambda t: PointEstimate(float(t), lead), TAU_GRID, lead),
+        _first_below_matrix([run.prediction for run in runs], lead),
         lifetimes(runs),
     )
 
 
 def _p3_matrix(runs: Sequence[EngineRun], lead: int) -> tuple[NDArray, NDArray]:
-    return maintenance_matrix(runs, lambda t: IntervalLowerBound(float(t), lead), TAU_GRID, lead)
+    return _first_below_matrix([run.lower for run in runs], lead)
 
 
 def _fold_runs(table: pd.DataFrame, model: str, fold: int, exclude: set[int]) -> list[EngineRun]:
@@ -455,6 +466,7 @@ def _apply_thresholds(
     pools: dict[str, NDArray],
     life: NDArray,
     lead: int,
+    include_interval_outcome: bool = True,
 ) -> tuple[list[pd.DataFrame], list[dict]]:
     """Choose P1, P2, and P3 thresholds on the selection ``pools`` and apply them to ``runs``.
 
@@ -466,6 +478,8 @@ def _apply_thresholds(
     selections: list[dict] = []
     chosen = {policy: select_index(pools[policy], life, costs) for policy in GRIDS}
     for policy, index in chosen.items():
+        if policy == "P3" and not include_interval_outcome:
+            continue
         value = GRIDS[policy][index]
         frames.append(
             outcome_frame(
@@ -517,12 +531,15 @@ def crossfit_s1(
     ratios: Sequence[float] = RATIOS,
     lead: int = LEAD,
     scenario: str = "S1",
+    *,
+    include_interval_outcome: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """S1: every fold is a target once; its thresholds come from the other folds only.
 
     Returns ``(outcomes, selections)``. P3 intervals of a selection-fold engine ``j`` (used for
     target ``f``) are calibrated on the cutoffs of the folds other than ``j`` and ``f``; the
     target engines' own intervals use the other folds. P4 reuses P3's ``tau`` and P1's ``T``.
+    ADR 022 excludes standalone P3 outcomes while retaining its threshold selection for P4.
     """
     folds = sorted(int(f) for f in table["fold"].unique())
     if len(folds) < 3:
@@ -535,7 +552,7 @@ def crossfit_s1(
         if j != f
     }
     outer_runs = {f: _fold_runs(table, model, f, {f}) for f in folds}
-    outer = {f: _p3_matrix(outer_runs[f], lead) for f in folds}
+    outer = {f: _p3_matrix(outer_runs[f], lead) for f in folds} if include_interval_outcome else {}
     frames: list[pd.DataFrame] = []
     selections: list[dict] = []
     for ratio in ratios:
@@ -547,7 +564,9 @@ def crossfit_s1(
                 "P2": np.vstack([plain[j].p2[1] for j in others]),
                 "P3": np.vstack([inner[(f, j)][1] for j in others]),
             }
-            targets = {"P1": plain[f].p1, "P2": plain[f].p2, "P3": outer[f]}
+            targets = {"P1": plain[f].p1, "P2": plain[f].p2}
+            if include_interval_outcome:
+                targets["P3"] = outer[f]
             new_frames, new_selections = _apply_thresholds(
                 scenario,
                 model,
@@ -558,6 +577,7 @@ def crossfit_s1(
                 pools,
                 np.concatenate([plain[j].life for j in others]),
                 lead,
+                include_interval_outcome,
             )
             frames.extend(new_frames)
             selections.extend(new_selections)

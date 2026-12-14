@@ -29,6 +29,7 @@ def main() -> None:
             "onset",
             "maintenance",
             "shap",
+            "cost_ranking",
         ),
         default="all",
     )
@@ -60,6 +61,12 @@ def main() -> None:
         from aeropredict.maintenance.figures import generate_maintenance_figures
 
         print(*generate_maintenance_figures(data), sep="\n")
+    if args.stage == "cost_ranking":
+        from aeropredict.maintenance.cost_figures import generate_cost_figures
+
+        if args.subset != "FD001":
+            parser.error("the cost-ranking figure stage uses FD001")
+        print(*generate_cost_figures(data), sep="\n")
     if args.stage == "shap":
         from aeropredict.explain.figures import generate_shap_figures
 
