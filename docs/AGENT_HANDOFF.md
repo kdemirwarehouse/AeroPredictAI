@@ -2,6 +2,10 @@
 
 ## Last completed task
 
+Day 5 consolidated the reliability and maintenance studies and prepared the [Day 6 starting point](#day-6-starting-point).
+
+## Day 1 setup
+
 Day 1 built and published a local FD001 benchmark. NASA Open Data supplied the verified inner archive on 2026-12-10. The NASA PCoE S3 address returned 403 and the direct catalog curl request also returned 403 in an earlier attempt. The Python downloader succeeded with the catalog URL. The independently downloaded Zenodo ZIP has the same digest.
 
 ## Where to start
@@ -126,3 +130,43 @@ Model choice depends on the planning time; see ADR 022 planning-time rankings.
 
 - **Day 7 API.** Load the packaged [schema](../src/aeropredict/explain/schema.json) through `aeropredict.explain.decisions.explanation_schema()`. Validate the nested explanation object against version 1.0.0 and return the object unchanged. Match the subset, engine, model and decision cycle. Use the existing `build_explanation` constructor for live evidence through that cycle and `text.en` or `text.tr` for display. Retain JSON null for unavailable evidence.
 - **Day 9 agent.** Branch on `type` to distinguish a point trigger, a warning fallback, and an injected fault diagnostic. Use `threshold`, `m4_interval`, `fallback`, `confidence.reasons`, and `sources` as structured evidence. Interpret P4's interval threshold as the alternate trigger and use the warning streak and fixed schedule for the recorded decision. An injected diagnostic has a null maintenance cycle. Surface the chosen language's existing template and keep missing evidence explicit.
+
+## Day 6 starting point
+
+The reference is the ADR 008 three-seed GRU with ADR 016 M4 calibration. Start with MLflow tracking and a registry entry for the reference. Import the available ADR 006–023 results with their source and revision, then use the same engine-level protocol for new Optuna trials. See the [roadmap](ROADMAP.md#day-6-priorities) for the tuning scope and the distinction between ADR 022's primary result and its planning-time comparisons.
+
+### Local model and cache locations
+
+| What | Path and use |
+| --- | --- |
+| Selected GRU and transfer GRU | `artifacts/models/FD001/day2_selected.pt`, with `day2_selected_metadata.json`. Load the bundle with `aeropredict.deep.bundle.load_deep_bundle`. FD003 transfer reuses this source model. |
+| Calibration and Day 1 baseline | `artifacts/models/FD001/day2_selected_conformal.json` is the M4 default, `day2_selected_conformal_m1.json` holds M1, and `best.joblib` holds the Day 1 Linear Regression bundle. |
+| Repeat-zero checkpoints | `artifacts/models/FD001/sensor_fault_fold_models/fold{0..4}_{gru,xgboost,lstm}.joblib`. ADR 018 faults used GRU and XGBoost. ADR 022 reused the LSTM cache. Load serialized models only from trusted runs. |
+| FD003 transfer evidence | `artifacts/metrics/FD003/transfer_predictions.csv`, `transfer_clusters.csv`, and `transfer_card.json`. The separately fitted XGBoost transfer checkpoint `artifacts/models/FD001/transfer_xgboost_temporal_piecewise.joblib` was unavailable for the SHAP and card studies. |
+| CV and cycle caches | `artifacts/metrics/FD001/cv_predictions.csv` and `benchmark_card.json` hold cutoff scores. `artifacts/metrics/{FD001,FD003}/maintenance_cycle_predictions.csv` holds ADR 020 trajectories. FD001 also has `cost_ranking_cycle_predictions.csv`, `cost_ranking_fold_cache/`, and `cost_ranking_prediction_meta.json` for ADR 022. |
+| Explanation caches | `artifacts/metrics/{FD001,FD003}/shap_cache/` and `decision_shap_cache/` contain signed attributions and point identifiers. Load the NumPy arrays with `allow_pickle=False`. |
+
+The outputs are local. In this checkout the FD002 and FD004 metrics directories contained validation summaries only. Use ADR 015 as the historical source for those runs if the CV tables are unavailable.
+
+### Commands and outputs
+
+Commands use the repository virtual environment. The evaluation commands document how the saved outputs were produced and which inputs a future rerun needs.
+
+| Command | Output |
+| --- | --- |
+| `python scripts/evaluate_cv.py --subset FD001 --card-only` | Rebuilds `benchmark_card.{json,md}` from saved CV cutoffs. |
+| `python scripts/evaluate_conformal.py --subset FD001` | Builds `conformal_cv.json`, `conformal_v2_cv.json`, and recalibrates the bundle from CV residuals. |
+| `python scripts/evaluate_anomaly.py` | Fits the detectors on training histories and produces `anomaly_health.json` and `anomaly_ood.json`. |
+| `python scripts/evaluate_sensor_faults.py --stage faults --models xgboost gru` | Uses the ADR 018 fold cache to score injected faults and write `sensor_faults.csv` and `sensor_faults_summary.json`. The separate `importance` stage can reproduce missing checkpoints. |
+| `python scripts/evaluate_maintenance.py --stage simulate` | Reads the ADR 020 cycle caches and writes `maintenance_results.json`, `maintenance_outcomes.csv`, and `maintenance_selections.csv`. |
+| `python scripts/evaluate_cost_ranking.py --stage simulate` | Reads the extended FD001 cost cache and writes `cost_ranking.{csv,json,md}`. The separate `predictions` stage can reproduce missing family models. |
+| `python scripts/evaluate_shap.py` and `python scripts/explain_decisions.py` | Use trusted checkpoints and `.[xai,dl]` to produce the SHAP tables, explanation JSONL and summary, and bilingual cards. |
+| `python -m nbconvert --to notebook --execute --output-dir=artifacts/notebooks notebooks/05_reliability_and_decisions.ipynb` | Renders the local read-only Day 4–5 review from saved aggregate tables. Missing tables produce a section-specific skip message. |
+
+Local verification uses `python -m ruff check .`, `python -m ruff format --check .`, and `python -m pytest`. On Windows, a fresh writable `--basetemp artifacts/<new-dir> -p no:cacheprovider` avoids permission errors. CI runs lint, format, and unit tests.
+
+### Official test and branch rules
+
+Keep `test_FDxxx.txt` and `RUL_FDxxx.txt` closed during tuning and model selection. Freeze model, calibration and decision choices on validation under a recorded ADR before any future authorized official test scoring. Record every official test opening, including failed or rejected runs, in the [test ledger](TEST_LEDGER.md) in the same commit as the result. The ledger has six historical FD001 entries and the FD002–FD004 official tests remain unopened. The Day 5 closing review added no entries.
+
+[AGENTS.md](../AGENTS.md#branch-and-pr-workflow) applies equally to Claude Code, Codex, and other agents. Work on a branch and open a PR. The repository owner alone merges after CI passes.
