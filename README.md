@@ -2,20 +2,18 @@
 
 [![CI](https://github.com/kdemirwarehouse/AeroPredictAI/actions/workflows/ci.yml/badge.svg)](https://github.com/kdemirwarehouse/AeroPredictAI/actions/workflows/ci.yml)
 
-## Project Overview
+## Key findings
 
-AeroPredict AI is an aircraft engine prognostics research and education prototype. Day 1 delivers a reproducible remaining useful life (RUL) benchmark for simulated turbofan engines using NASA C-MAPSS.
+- **FD001 model selection.** GRU leads grouped cross-validation at 17.33 cycles RMSE. On 100 official test endpoints, LSTM, MLP, GRU, and XGBoost span just 14.56–15.58 cycles, giving no clear separation among the four. The frozen CV selection remains GRU. [ADR 008](docs/DECISIONS.md#adr-008--day-2-model-selection), [test ledger](docs/TEST_LEDGER.md#fd001).
+- **Uncertainty near failure.** On the recorded FD001 test, the nominal 90% M4 interval covered 92.0% overall. At RUL 0–30, its mean width fell from 47.3 to 17.4 cycles and it covered all 25 engines. Coverage was 75.0% in the 30–80 band. [ADR 011](docs/DECISIONS.md#adr-011--conformal-prediction-intervals), [ADR 016](docs/DECISIONS.md#adr-016--conformal-intervals-v2-narrower-near-failure).
+- **Shift and warning fallback.** The GRU incurred a +17.37-cycle RMSE penalty on FD003 training engines. The autoencoder flagged 97.5% of cluster B cutoffs. At a 10-cycle planning time, routing warned engines to a fixed schedule reduced simulated GRU failures from 44 to 0 out of 100. [ADR 012](docs/DECISIONS.md#adr-012--fd001-to-fd003-transfer), [ADR 017](docs/DECISIONS.md#adr-017--anomaly-detection-health-score-and-out-of-distribution-alert), [ADR 020](docs/DECISIONS.md#adr-020--maintenance-decision-simulator).
+- **Error and maintenance cost.** In the FD001 primary comparison, cost rank correlated 0.571 with overall CV RMSE rank and 0.524 with near-failure RMSE rank. At **L = 5** cycles and failure cost ratio 10, XGBoost led P2 at 0.005078 cost per cycle with zero simulated failures. [ADR 022](docs/DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity).
+- **SHAP faithfulness and sensor faults.** Replacing the three leading SHAP sensors changed predictions by 16.63 cycles for XGBoost and 17.82 for GRU, versus 7.14 and 8.54 for random replacement. The injected sensor ranked first in 92.6% of GRU zero faults and 95.5% of scale faults. These results cover the tested interventions. [ADR 021](docs/DECISIONS.md#adr-021--shap-explanations-and-their-faithfulness).
+- **Decision cards.** GRU and XGBoost emphasize different sensors for the same type of maintenance decision on the same engine (mean Jaccard 0.303). The cards describe the sensor contributions as evidence the model relied on for its RUL estimate. The physical cause of engine failure remains unestablished. [ADR 023](docs/DECISIONS.md#adr-023--explaining-maintenance-decisions).
 
-## Problem Statement
+## Project overview
 
-An engine's degradation history is noisy and multivariate. Given the sensor history through the latest observed cycle, estimate how many operational cycles remain before simulated failure.
-
-## Project Objectives
-
-- Verify source data and document sensor semantics.
-- Compare linear and piecewise RUL training labels, with and without causal time-series features.
-- Benchmark reproducible regressors on held-out engines and NASA's official test endpoints.
-- Persist a reloadable model with preprocessing and input metadata.
+AeroPredict AI is an aircraft engine prognostics research and education prototype. It uses NASA C-MAPSS sensor histories through the latest observed cycle to estimate remaining useful life (RUL) and study the reliability and simulated maintenance cost of those estimates.
 
 ## Dataset
 
@@ -65,7 +63,7 @@ Deep learning models are optional. The base install and CI do not need PyTorch. 
 .\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
-All `torch` imports live under `src/aeropredict/deep/`.
+Diagnostics and explanation modules load PyTorch when needed.
 
 Zero-shot foundation models (ADR 013) need a separate environment so the main venv and CI stay light. Chronos-2, TimesFM 2.5, and Moirai 2.0 are installed there (Python 3.12, CPU wheel, weights from public Hugging Face repositories, no token):
 
@@ -98,7 +96,7 @@ The downloader tries NASA-linked URLs and a checksum-matched Zenodo fallback. Fo
 
 `best.joblib` and its metadata are written to `artifacts/models/FD001/`. Use `aeropredict.models.baseline.load_bundle(path)` to reload a trusted local bundle. Pass an engine's observed prefix as a canonical observation DataFrame to `bundle.predict(frame)`. The last returned prediction corresponds to the current cycle if the input is in cycle order.
 
-## Reproducibility
+## Day 1 reproducibility
 
 Seed 42 assigns 80 official training engines to fitting and 20 to validation. Validation uses one seeded internal cutoff per engine. Sensor selection, median imputation, and scaling learn from fitting engines only. Every family is evaluated with snapshot and temporal features and with linear and 125-cycle piecewise training targets. Both evaluation splits use raw RUL. Each family's validation-selected candidate is refitted on all 100 official training engines before opening test data. Compare PHM totals within one split because PHM sums per-engine penalties.
 
@@ -106,7 +104,7 @@ Example notebooks [data understanding](notebooks/01_data_understanding.ipynb), [
 
 ## Baseline Results
 
-All four families selected piecewise supervision. Dummy selected snapshot features and the other families selected temporal features. MAE and RMSE are in cycles. The saved model bundle is the validation winner.
+On Day 1 all four families selected piecewise supervision. Dummy selected snapshot features and the other families selected temporal features. MAE and RMSE are in cycles. The saved Day 1 bundle is the validation winner.
 
 ### Validation · 20 simulated cutoffs
 
@@ -149,7 +147,7 @@ The CNN is 10th (26.10). Mean Kendall tau between fold rankings is 0.873. The fu
 
 **RUL band findings (CV, RMSE).** For true RUL 0-30 the recurrent models and the MLP are at 5.4-5.5 against 8.3 for XGBoost. For 30-80 they are at 17.2-17.9 against 21.3. In 80-150 the gap is small (GRU 20.1, XGBoost 21.3). **In the short bands the MLP is as good as the LSTM and GRU, so most of the gain comes from feeding the raw sensor window, not from the sequential architecture.** Every model trained on the 125-capped target is biased by about -54 cycles above RUL 150.
 
-**Day 2 official test (100 endpoints, scored once after the selection was committed).** Each family's best CV variant was refit on all 100 training engines. Deep models use the median CV best epoch and three seeds, and the test prediction is the seed mean. PHM is the total penalty over 100 engines. Day 1's table above is unchanged.
+**Day 2 official test (100 endpoints, reported run after selection was frozen).** Each family's best CV variant was refit on all 100 training engines. Deep models use the median CV best epoch and three seeds, and the test prediction is the seed mean. PHM is the total penalty over 100 engines. Day 1's table above is unchanged.
 
 | Family | MAE | RMSE | R² | PHM | RMSE 0-30 | RMSE 30-80 | RMSE 80-150 | RMSE over 3 seeds |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -161,23 +159,25 @@ The CNN is 10th (26.10). Mean Kendall tau between fold rankings is 0.873. The fu
 | Linear Regression | 15.67 | 19.87 | 0.77 | 716.5 | 18.75 | 20.22 | 20.24 | n/a |
 | CNN | 15.50 | 20.40 | 0.76 | 1697.7 | 22.28 | 23.24 | 18.28 | 21.21-22.79 |
 
-The Linear, Random Forest, and XGBoost rows equal the Day 1 table, which confirms the scoring is aligned. LSTM and MLP scored better than the selected GRU on the test, and XGBoost has a lower PHM. These are observations only; the selection was not changed. The top four are within 1.0 cycles of each other, which is about the same size as the seed spread and well inside what 100 engines can resolve.
+The Linear Regression, Random Forest, and XGBoost results match the Day 1 table at its reported precision. LSTM and MLP had lower RMSE than the selected GRU, and LSTM, MLP, and XGBoost had lower PHM scores. The 1.02-cycle RMSE spread among the top four is comparable to the deep models' seed spread. The [test ledger](docs/TEST_LEDGER.md#fd001) records the two invalid scoring attempts and the reported run.
 
-**CV and test agree.** The family ordering is similar (Spearman 0.89 across the seven families), and the CNN is last in both. Test RMSE is 2-4 cycles lower than CV for every family. The cause was not investigated; the CV cutoffs cover RUL 5-150 uniformly while the official test has one endpoint per engine over RUL 7-145, so the RUL mix differs. The three leading deep models swap places within 0.6 cycles, so CV picked the right group but not the exact order. For the selected GRU, error is largest in the 30-80 band (19.8), where XGBoost and the MLP are better on the test (17.4 and 16.7), although CV had GRU ahead there. The very short band (0-30) is where the sequence-window models gain most.
+**CV and test agree.** The family ordering is similar (Spearman 0.89 across the seven families), and the CNN is last in both. Test RMSE is about 2–4 cycles lower for six families and 5.70 cycles lower for the CNN. The cause was not investigated; the CV cutoffs cover RUL 5-150 uniformly while the official test has one endpoint per engine over RUL 7-145, so the RUL mix differs. The three leading deep models swap places within 0.6 cycles, so CV picked the right group but not the exact order. For the selected GRU, error is largest in the 30-80 band (19.8), where XGBoost and the MLP are better on the test (17.4 and 16.7), although CV had GRU ahead there. The very short band (0-30) is where the sequence-window models gain most.
 
 Run order: `python scripts/evaluate_cv.py`, `python scripts/select_model.py`, `python scripts/final_evaluation.py` (needs the `dl` extra), then `python scripts/generate_figures.py --stage final`. The selected bundle is `artifacts/models/FD001/day2_selected.pt`, reloadable through `aeropredict.deep.bundle.load_deep_bundle(path).predict(observations)`. The Day 1 bundle is kept. See notebook `04_cv_and_deep_models.ipynb`.
 
 ## Prediction intervals
 
-The GRU's point estimate comes with a conformal interval: residuals from the other folds of the same repeat calibrate each fold's engines (cross-conformal), so no calibration engine is the target. The method has changed once. ADR 011 chose a constant-width symmetric interval (M1, about ±29 cycles at 90%); on the official test it covered 91.0% but was 47 cycles wide for engines within 30 cycles of failure. ADR 016 (pre-registered) compared an equal-mass Mondrian (M3b) and a normalized score `|error| / (prediction + 10)` (M4, M4a) against M1 in CV and selected **M4**, whose width scales with the predicted RUL: at 90% the interval for engines with RUL below 30 is 17.6 cycles in CV (M1: 47.6) at on-target coverage. On the official test (opened once more, recorded in the [test ledger](docs/TEST_LEDGER.md)), 90% intervals covered 92.0% of the 100 endpoints (80% intervals: 84.0%) with mean widths of 53.9 and 43.1 cycles and 17.4 cycles below RUL 30, where all 25 engines were covered. The trade-off is wider intervals for long-lived engines (73 cycles at RUL 80-150 against about 61) and the 30-80 band stays under-covered (75% at the 90% level, 20 engines). Intervals are calibrated for true RUL up to 150. Use `load_deep_bundle(path).predict_interval(observations, level)` (add `method="m1_symmetric"` for the old interval); figures come from `python scripts/generate_figures.py --stage conformal`. Details are in the [decision record](docs/DECISIONS.md).
+The GRU's point estimate comes with a conformal interval: residuals from the other folds of the same repeat calibrate each fold's engines (cross-conformal), so no calibration engine is the target. The method has changed once. ADR 011 chose a constant-width symmetric interval (M1, about ±29 cycles at 90%); on the official test it covered 91.0% but had a mean width of 47.3 cycles for engines within 30 cycles of failure. ADR 016 (pre-registered) compared an equal-mass Mondrian (M3b) and a normalized score `|error| / (prediction + 10)` (M4, M4a) against M1 in CV and selected **M4**, whose width scales with the predicted RUL: at 90% the interval for engines with RUL below 30 is 17.6 cycles in CV (M1: 47.6) at on-target coverage. On the official test (opened once more, recorded in the [test ledger](docs/TEST_LEDGER.md)), 90% intervals covered 92.0% of the 100 endpoints (80% intervals: 84.0%) with mean widths of 53.9 and 43.1 cycles and 17.4 cycles below RUL 30, where all 25 engines were covered. The trade-off is wider intervals for long-lived engines (72.9 cycles at RUL 80–150 on the test and 73.5 versus 60.7 cycles in CV) and the 30-80 band stays under-covered (75% at the 90% level, 20 engines). Intervals are calibrated for true RUL up to 150. Use `load_deep_bundle(path).predict_interval(observations, level)` (add `method="m1_symmetric"` for the old interval); figures come from `python scripts/generate_figures.py --stage conformal`. Details are in the [decision record](docs/DECISIONS.md).
 
 ## Transfer to FD003
 
-Models trained on FD001 (one fault type) were scored on the FD003 training engines (two fault modes) at the same cutoffs as an in-domain cross-validation, with sensor selection and scaling kept from FD001 (ADR 012). The FD003 official test was not used. RMSE at true RUL up to 150 rose from 17.8-18.9 in-domain to 26.4 (XGBoost), 35.2 (GRU), 36.4 (LSTM), and 95.6 (MLP): penalties of +7.7, +17.4, +18.0, and +77.7 cycles, all with 95% intervals above 0. Models predict failure too late near the end of life (GRU bias +33 cycles at RUL 0-30). The loss sits in one group of 43 longer-lived engines found by unsupervised clustering (the other 57 transfer without loss); the clusters are exploratory and not fault types. FD001-calibrated 90% prediction intervals covered only 69% of the GRU's transfer predictions. See [decision record](docs/DECISIONS.md) and `python scripts/evaluate_transfer.py`.
+Models trained on FD001 (one fault type) were scored on the FD003 training engines (two fault modes) at the same cutoffs as an in-domain cross-validation, with sensor selection and scaling kept from FD001 (ADR 012). The FD003 official test was not used. At true RUL up to 150, in-domain fold-mean RMSE ranged from 17.84 to 18.91 cycles. Under transfer it reached 26.40 (XGBoost), 35.24 (GRU), 36.43 (LSTM), and 95.55 (MLP). The pooled penalties were +7.68, +17.37, +17.96, and +77.67 cycles, respectively, with all 95% intervals above zero. Models predict failure too late near the end of life (GRU bias +33 cycles at RUL 0-30). The loss sits in one group of 43 longer-lived engines found by unsupervised clustering (the other 57 transfer without loss); the clusters are exploratory and not fault types. FD001-calibrated nominal 90% M1 intervals covered 69.2% of the GRU's transfer predictions. See [decision record](docs/DECISIONS.md) and `python scripts/evaluate_transfer.py`.
 
 ## Zero-shot foundation models
 
 Chronos-2, TimesFM 2.5, and Moirai 2.0 small forecast without training, but they output a future series, not RUL. So a linear health index (HI, 1 early in life and 0 near failure, fitted on the fitting engines of each fold) is forecast 200 cycles ahead and RUL is the first step at which the median forecast reaches a threshold (the median HI at the last cycle of the fitting engines). Nothing is fine-tuned and the official test was not used (ADR 013, fixed before any code). With the full CV protocol, RMSE at true RUL up to 150 is 75.97 for a straight-line extrapolation of the HI (`zs_hi_linear`), 97.54 for Chronos-2 with covariates, 104.25 for Chronos-2, 116.44 for Moirai 2.0, and 120.03 for TimesFM 2.5, against 17.33 for the GRU: **the foundation models do not beat the straight line, and none comes close to the trained models**. The cause is mostly the pre-registered HI and threshold: a median threshold is reached before failure by only 50% of engines, and even the engine's own true future HI gives RMSE 93.4. The forecasts are nearly flat, so they predict failure far too late, and the approximate 80% quantile bands cover 5 to 8% of true RUL. Model cards do not mention C-MAPSS, but they do not list every training series. Run a model with `.\.venv-fm\Scripts\python.exe scripts/evaluate_cv.py --models zs_chronos2_uni` (`zs_hi_linear` runs in the main venv); figure: `generate_figures.py --stage zeroshot` in `.venv-fm`. Details are in the [decision record](docs/DECISIONS.md).
+
+Zero-shot v2 moved the threshold to the 90th percentile of the fitting engines' end-of-life HI. This lowered the oracle RMSE from 93.4 to 42.7 cycles, while the straight line (71.19 RMSE) still led every foundation model. [ADR 014](docs/DECISIONS.md#adr-014--zero-shot-v2-pre-registered-threshold-change).
 
 ## Operating conditions (FD002 and FD004)
 
@@ -185,11 +185,11 @@ FD002 and FD004 mix six flight conditions. [ADR 015](docs/DECISIONS.md) adds a p
 
 ## Anomaly detection
 
-[ADR 017](docs/DECISIONS.md) (pre-registered) adds an Isolation Forest (on 30-cycle window summaries) and an MLP autoencoder (on the flattened window, reconstruction error as score) for two separate uses. **Health score:** fitted on cycles 1 to 30 of the fitting engines only, converted to a 0-to-1 percentile, alarm at the 99th percentile of healthy scores. On the 100 FD001 validation engines the Isolation Forest correlates with the true RUL at Spearman -0.70 (autoencoder -0.50), alarms every engine a median of 48 cycles before failure (autoencoder 23), and has no false alarm at RUL above 125 at the cutoffs (autoencoder 1.2%). **Out-of-distribution (OOD) warning:** fitted on all FD001 windows, it fires on 0.2% (IF) and 1.4% (AE) of FD001 validation cutoffs, 0.6% and 2.6% on FD003 cluster A, 26% and 98% on the FD003 cluster B where the GRU fails (ADR 012), and 100% on raw FD002. On FD003, GRU error at the unwarned points drops from RMSE 35.3 to 24.9 (IF, 13% of points given up) or 17.5 (AE, 41% given up), and the FD001 M4 90% interval covers 84% and 91.5% of them instead of 74%; warned points are mostly too-late predictions (bias +66 and +32 cycles). The warning is concurrent with the error, not an advance notice, it rests on one source-target pair, and no official test was opened. Run `python scripts/evaluate_anomaly.py` (about 3 minutes; the autoencoder needs the `dl` extra, without torch only the Isolation Forest runs) and `python scripts/generate_figures.py --stage anomaly`.
+[ADR 017](docs/DECISIONS.md) (pre-registered) adds an Isolation Forest (on 30-cycle window summaries) and an MLP autoencoder (on the flattened window, reconstruction error as score) for two separate uses. **Health score:** fitted on cycles 1 to 30 of the fitting engines only, converted to a 0-to-1 percentile, alarm at the 99th percentile of healthy scores. On the 100 FD001 validation engines the Isolation Forest correlates with the true RUL at Spearman -0.70 (autoencoder -0.50), alarms every engine a median of 48 cycles before failure (autoencoder 23), and has no false alarm at RUL above 125 at the cutoffs (autoencoder 1.2%). **Out-of-distribution (OOD) warning:** fitted on all FD001 windows, it fires on 0.2% (IF) and 1.4% (AE) of FD001 validation cutoffs, 0.6% and 2.6% on FD003 cluster A, 26.2% and 97.5% on FD003 cluster B, and 100.0% and 99.9% on raw FD002. On FD003, GRU error at the unwarned points drops from RMSE 35.3 to 24.9 (IF, 13.2% of points withheld) or 17.5 (AE, 41.2% withheld). Coverage of the nominal 90% M4 interval increases from 74.3% to 84.3% and 91.5%, respectively. Warned points have biases of +65.6 and +31.8 cycles. The warning is concurrent with the error, not an advance notice, it rests on one source-target pair, and no official test was opened. Run `python scripts/evaluate_anomaly.py` (about 3 minutes; the autoencoder needs the `dl` extra, without torch only the Isolation Forest runs) and `python scripts/generate_figures.py --stage anomaly`.
 
 ## Sensor fault robustness
 
-[ADR 018](docs/DECISIONS.md) (pre-registered) injects five faults into the raw input window at evaluation time only (freeze, zero, 3σ noise, slow drift of 0.05σ per cycle, and a 5% scale error), active for the last 15 of the 30 window cycles, one of the 15 GRU sensors at a time and three pairs of the most important ones (sensors 14, 11, 4 by the GRU's permutation importance), and measures the repeat-0 fold models of the GRU and XGBoost (reproduced exactly with the Day 2 settings, nothing retrained on faulty data), the M4 90% interval, the ADR 017 detectors, and three rule-based sensor checks. On 400 cutoffs the GRU is hurt badly by zero (RMSE +43.5 on average over sensors, bias +36.8 cycles, late) and scale faults (+37.9) and little by freeze (+0.6), drift (+0.9), and noise (+3.6); XGBoost is hardly affected by any (at most +2.8). Under a zero fault the GRU's 90% interval covers 41% of the truths (clean 91%). The autoencoder warns on every zero and scale fault but the Isolation Forest and the autoencoder both miss freeze and drift (0.6% and 0.7%); the rule checks catch 93% of single-sensor freezes, every zero and scale fault, and 98.5% of the noise faults. By the registered definition (late by 10 cycles or more and warned in under 50% of cases) there is **no silent dangerous fault**; this is conditional on fault sizes that make the harmful faults obvious. LSTM and MLP were skipped (60-minute budget), and no official test was opened. Run `python scripts/evaluate_sensor_faults.py --stage importance`, then `--stage faults --models xgboost gru`, then `python scripts/generate_figures.py --subset FD001 --stage faults` (needs the `dl` extra; the first stage reproduces the fold models and took 88 minutes).
+[ADR 018](docs/DECISIONS.md) (pre-registered) injects five faults into the raw input window at evaluation time only (freeze, zero, 3σ noise, slow drift of 0.05σ per cycle, and a 5% scale error), active for the last 15 of the 30 window cycles, one of the 15 GRU sensors at a time and three pairs of the most important ones (sensors 14, 11, 4 by the GRU's permutation importance), and measures the repeat-0 fold models of the GRU and XGBoost (reproduced exactly with the Day 2 settings, nothing retrained on faulty data), the M4 90% interval, the ADR 017 detectors, and three rule-based sensor checks. On 400 cutoffs the GRU is hurt badly by zero (RMSE +43.5 on average over sensors, bias +36.8 cycles, late) and scale faults (+37.9) and little by freeze (+0.6), drift (+0.9), and noise (+3.6); XGBoost is hardly affected by any (at most +2.8). Under a zero fault the GRU's nominal 90% interval covers 40.8% (90.8% on clean inputs). The autoencoder warns on every zero and scale fault. The combined detector warning rates are 0.6% for single-sensor freeze and 0.7% for drift. The rule checks catch 93.4% of freezes, every zero and scale fault, 98.5% of noise faults, and 7.3% of drifts. By the registered definition (late by 10 cycles or more and warned in under 50% of cases) there is **no silent dangerous fault**; this is conditional on fault sizes that make the harmful faults obvious. LSTM and MLP were skipped (60-minute budget), and no official test was opened. Run `python scripts/evaluate_sensor_faults.py --stage importance`, then `--stage faults --models xgboost gru`, then `python scripts/generate_figures.py --subset FD001 --stage faults` (needs the `dl` extra; the first stage reproduces the fold models and took 88 minutes).
 
 ## Engine-specific labels
 
@@ -197,11 +197,11 @@ FD002 and FD004 mix six flight conditions. [ADR 015](docs/DECISIONS.md) adds a p
 
 ## Maintenance decisions
 
-[ADR 020](docs/DECISIONS.md) (pre-registered) turns the RUL estimates into maintenance decisions and compares policies by cost per cycle instead of RMSE. Every engine is simulated cycle by cycle: a policy sees only the past, a maintenance needs 10 cycles of planning, planned maintenance costs 1 and a failure costs 10 (2 to 50 as sensitivity). On the 100 FD001 validation engines a threshold on the GRU or XGBoost estimate costs 0.0051 per cycle against 0.0049 for an oracle that knows the failure cycle, 0.0087 for a fixed schedule, and 0.0485 for running to failure. The M4 interval lower bound gives the same result as the point estimate (it is a re-scaled estimate). On FD003 with thresholds taken from FD001 the same rule fails on 44% of engines (cost 0.0205); handing the engines flagged by the autoencoder to the fixed schedule brings it back to 0.0062 with no failure. `python scripts/evaluate_maintenance.py --stage predictions`, then `--stage simulate`, then `python scripts/generate_figures.py --stage maintenance`. Simulated data, a stylised cost model, no official test opened.
+[ADR 020](docs/DECISIONS.md) (pre-registered) turns the RUL estimates into maintenance decisions and compares policies by cost per cycle instead of RMSE. Every engine is simulated cycle by cycle: a policy sees only the past, a maintenance needs 10 cycles of planning, planned maintenance costs 1 and a failure costs 10 (2 to 50 as sensitivity). On the 100 FD001 validation engines a threshold on the GRU or XGBoost estimate costs 0.0051 per cycle against 0.0049 for an oracle that knows the failure cycle, 0.0087 for a fixed schedule, and 0.0485 for running to failure. The M4 lower bound is a monotonic transformation of the point estimate, so it gives a similar cost without using width as a separate signal. With FD001 thresholds applied to FD003, the GRU point policy had 44 failures and cost 0.0205 per cycle. The warning fallback had zero GRU failures and cost 0.0062. XGBoost went from 45 failures to one. `python scripts/evaluate_maintenance.py --stage predictions`, then `--stage simulate`, then `python scripts/generate_figures.py --stage maintenance`. Simulated data, a stylised cost model, no official test opened.
 
 [ADR 022](docs/DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity) compares the FD001 model families by simulated maintenance cost at planning times of 5, 10, 20, and 30 cycles. It reuses the ADR 020 cycle table and estimates missing families on the original validation folds. Run `python scripts/evaluate_cost_ranking.py` and `python scripts/generate_figures.py --subset FD001 --stage cost_ranking`. The local `cost_ranking.{csv,json,md}` reports compare cost with the historical CV error and include paired engine-level intervals against the GRU.
 
-At L = 10 and failure cost ratio 10, Random Forest, GRU, and XGBoost had similar costs; their paired intervals did not establish a lower-cost replacement for the Day 2 GRU. Cost rankings changed at L = 20 and 30. PatchTST was skipped when its first fold exceeded the registered time window. See ADR 022 for results and limits.
+At L = 10 and failure cost ratio 10, Random Forest, GRU, and XGBoost had similar costs; their paired intervals did not establish a lower-cost replacement for the Day 2 GRU. At L = 5 and ratio 10, XGBoost led P2 and the GRU ranked fifth. Cost rankings also changed at L = 20 and 30. PatchTST was skipped when its first fold exceeded the registered time window. See ADR 022 for results and limits.
 
 ## Explainability
 
@@ -237,14 +237,14 @@ The first command uses the existing ADR 018 model checkpoints, ADR 020 cycle and
 | `configs/` | Data acquisition, training protocol, and reference constraints |
 | `src/aeropredict/` | Ingestion, validation, features, regressors, metrics, and diagnostics |
 | `scripts/` | Download, prepare, train, and generate figures |
-| `notebooks/` | Executable data understanding, EDA, and baseline walkthroughs |
+| `notebooks/` | Data understanding, EDA, benchmark, and reliability walkthroughs |
 | `tests/` | Data, causal history, grouped splitting, scoring, and serialization checks |
 | `data/`, `artifacts/` | Local source data, derived tables, models, and reports. Two figures are checked in as previews |
 | `docs/`, `AGENTS.md` | Architecture, technical decisions, benchmark state, and handoff |
 
 ## Roadmap
 
-First quantify split sensitivity and errors under different test-like cutoffs, then extend the benchmark to other regimes and compare sequence models. Later stages cover anomaly detection, explanation, streaming, and deployment. [Roadmap](docs/ROADMAP.md).
+Days 1–5 cover benchmarking, transfer, reliability, and maintenance decisions. Day 6 covers experiment tracking, tuning, and model registration before the streaming and reporting prototype. [Roadmap](docs/ROADMAP.md).
 
 ## Testing
 
@@ -252,14 +252,14 @@ First quantify split sensitivity and errors under different test-like cutoffs, t
 python -m ruff check .
 python -m ruff format --check .
 python -m pytest -q
-python -m nbconvert --to notebook --execute --output-dir=artifacts/notebooks "notebooks/*.ipynb"
+python -m nbconvert --to notebook --execute --output-dir=artifacts/notebooks notebooks/05_reliability_and_decisions.ipynb
 ```
 
-Day 1 verification passed seven unit tests, ran all three notebooks, and validated all four NASA subsets. See the [handoff](docs/AGENT_HANDOFF.md) for a Windows pytest temporary directory workaround.
+Run the [Day 5 notebook](notebooks/05_reliability_and_decisions.ipynb) locally to view existing result tables. It skips sections with missing inputs. CI runs Ruff and pytest. See the [handoff](docs/AGENT_HANDOFF.md#day-6-starting-point) for artifact locations and Windows verification commands.
 
 ## Limitations
 
-FD001 has one simulated operating regime and one failure mode. The 20 validation engines and seeded cutoff distribution can produce unstable model rankings. The 125-cycle cap is an experimental assumption. The results characterize a research and education prototype. Operational deployment in aviation would require real-world data, external validation, safety review, and certification.
+FD001 has one simulated operating regime and one failure mode. The Day 1 split used 20 validation engines, while later grouped CV reuses engines across repeats. Validation cutoffs and official test endpoints have different RUL distributions. The 125-cycle cap is an experimental assumption. The results characterize a research and education prototype. Operational deployment in aviation would require real-world data, external validation, safety review, and certification.
 
 ## References
 
