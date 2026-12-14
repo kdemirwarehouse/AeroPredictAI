@@ -310,3 +310,12 @@ Day 4 added five studies on FD001 (and FD003 where noted) around the Day 2 GRU, 
 ## Day 5 · Cost ranking and planning time · 2026-12-14
 
 [ADR 022](DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity) compares simulated FD001 S1 maintenance costs for eight complete model families, with Dummy as a reference. The repeat-zero cycle cache adds the family estimates while preserving the ADR 020 columns. All completed families matched 500 saved validation cutoffs within 0.00003 cycles. The primary P2 ranking at L = 10 and failure ratio 10 was Random Forest (0.005093 per cycle), GRU (0.005095), XGBoost (0.005111), LSTM, MLP, Transformer, Linear Regression, and CNN v2. Random Forest's paired difference from GRU included zero, so there is no Day 6 reselection candidate. Rank Spearman was 0.571 with overall RMSE and 0.524 with 0–30 RMSE; the preregistered hypothesis was not supported. The cost spread increased with L, and the L = 20 and 30 rankings changed. PatchTST's first fold did not complete before the 85-minute reproduction/prediction window; it was skipped to preserve analysis time. Total prediction work was 5,102.5 seconds and simulation 15.9 seconds. Ruff passed, pytest reported 245 passes and one optional skip, and three figures were regenerated. The study uses simulated FD001 validation, one repeat and fixed-threshold engine bootstrap intervals. Day 2's GRU remains selected. No official test was opened.
+
+Planning-time rank summary (P2, ratio 10):
+
+| Lead time | First | GRU rank |
+| --- | --- | ---: |
+| L = 5 | XGBoost | 5 |
+| L = 10 | Random Forest | 2 |
+| L = 20 | LSTM | 2 |
+| L = 30 | XGBoost | 5 |
