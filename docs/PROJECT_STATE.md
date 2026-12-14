@@ -319,3 +319,9 @@ Planning-time rank summary (P2, ratio 10):
 | L = 10 | Random Forest | 2 |
 | L = 20 | LSTM | 2 |
 | L = 30 | XGBoost | 5 |
+
+## Day 5 · Maintenance decision explanations · 2026-12-14
+
+[ADR 023](DECISIONS.md#adr-023--explaining-maintenance-decisions) was committed and pushed before code or analysis. The study writes version 1.0.0 JSONL and deterministic English and Turkish text for 200 FD001 P2 decisions (100 per model, no missing decisions or failures) and 47 FD003 GRU P4 fallbacks. FD003 XGBoost was skipped because the saved transfer checkpoint was unavailable. All 47 explained fallbacks show a shifted sensor and carry low confidence. FD001's mean between-model Jaccard is 0.303. The three-cycle means are 0.751 for GRU and 0.787 for XGBoost. Healthy-mean replacement delayed 100% of targeted decisions for both models, compared with 89.75% and 93.25% for random replacements.
+
+Run `python scripts/explain_decisions.py` (76.5 s with the existing ADR 021 caches, 57.4 s with the ADR 023 cache populated) and `python scripts/generate_figures.py --subset FD001 --stage decision_explanations`. Four registered cases, all 247 decision records, eight Markdown cards and three figures were verified. The zero-reading diagnostic had no saved autoencoder replay score and reports that status as unavailable. The intervention measures local model sensitivity on simulated histories. Official tests stayed closed and no model was refitted.

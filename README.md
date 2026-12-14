@@ -215,6 +215,15 @@ python scripts/generate_figures.py --subset FD001 --stage shap
 
 The evaluation reads training histories and trusted saved checkpoints. It writes a local summary, CSVs and reusable raw attribution arrays under `artifacts/metrics/`. The figure command uses those tables without SHAP.
 
+[ADR 023](docs/DECISIONS.md#adr-023--explaining-maintenance-decisions) explains the simulator's maintenance decisions with [versioned JSON](src/aeropredict/explain/schema.json) and deterministic English and Turkish cards. Each record includes the RUL estimate, threshold, M4 interval, signed sensor contributions, recent trends, warnings, rule checks, and evidence sources. FD001 has 100 decisions for each of GRU and XGBoost. FD003 has 47 GRU warning fallbacks. The FD003 XGBoost checkpoint was unavailable.
+
+```bash
+python scripts/explain_decisions.py
+python scripts/generate_figures.py --subset FD001 --stage decision_explanations
+```
+
+The first command uses the existing ADR 018 model checkpoints, ADR 020 cycle and outcome tables, and matching ADR 021 attributions. It writes one `decision_explanations.jsonl` per subset, `decision_explanations_summary.{json,md}` under `artifacts/metrics/FD001/`, and bilingual Markdown cards under `artifacts/reports/decision_cards/`. The figure stage plots the representative decision, sensor-replacement comparison, and agreement between models. The evaluation uses training histories and saved models.
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)
