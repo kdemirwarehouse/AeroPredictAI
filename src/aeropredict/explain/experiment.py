@@ -208,8 +208,11 @@ class WindowBatch:
                     np.zeros(len(self.sensors)),
                     self.lengths[eligible],
                 )
+                flattened = pd.DataFrame(
+                    injected.reshape(-1, len(self.sensors)), columns=self.sensors
+                )
                 scaled = (
-                    self.builder.scaler_.transform(injected.reshape(-1, len(self.sensors)))
+                    self.builder.scaler_.transform(flattened)
                     .reshape(injected.shape)
                     .astype(np.float32)
                 )
