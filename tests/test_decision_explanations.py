@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 from jsonschema import Draft202012Validator
 
+from aeropredict.explain.decision_study import counterfactual, jaccard, select_cases
 from aeropredict.explain.decisions import DecisionContext, build_explanation, explanation_schema
 from aeropredict.robustness.checks import CHECKS
 
@@ -164,3 +165,56 @@ from aeropredict.explain.decisions import explanation_schema
 assert explanation_schema()["properties"]["schema_version"]["const"] == "1.0.0"
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_counterfactual_is_paired_and_requires_a_strict_crossing(observations):
+    prefix = observations.loc[observations["cycle"].le(40)]
+    sensors = list(CONTRIBUTIONS)
+    means = pd.Series(20.0, index=sensors)
+    original = prefix.copy()
+
+    def predict(variants, endpoints):
+        assert len(endpoints) == 21
+        assert variants["cycle"].max() == 40
+        for _, alternative in variants.groupby("unit_id"):
+            np.testing.assert_array_equal(
+                alternative[sensors].head(10).to_numpy(), prefix[sensors].head(10).to_numpy()
+            )
+            selected = [
+                name for name in sensors if alternative[name].tail(30).eq(means[name]).all()
+            ]
+            assert "sensor_4" in selected
+            assert len(selected) in (1, 2)
+        assert variants.loc[endpoints[0], "sensor_2"] == 20
+        return np.array([20.0, 20.0, *([20.01] * 19)])
+
+    result = counterfactual(
+        prefix, sensors, ["sensor_2"], means, 20.0, predict, np.random.default_rng(42)
+    )
+    assert result == {"targeted_prediction": 20.0, "targeted_delayed": False, "random_delayed": 19}
+    pd.testing.assert_frame_equal(prefix, original)
+    assert (
+        counterfactual(prefix, sensors, [], means, 20.0, predict, np.random.default_rng(42)) is None
+    )
+
+
+def test_overlap_and_preregistered_case_selection():
+    assert jaccard([1, 2, 3], [2, 3, 4]) == 0.5
+    assert jaccard([1], []) == 0
+    assert jaccard([], []) is None
+    s1 = pd.DataFrame(
+        {
+            "unit_id": [9, 5, 2, 1],
+            "lifetime": [130, 150, 150, 200],
+            "decision_cycle": [0, 145, 155, 160],
+        }
+    )
+    s2 = pd.DataFrame(
+        {"unit_id": [9, 3, 8], "lifetime": [180, 240, 190], "fallback": [True, True, False]}
+    )
+    assert select_cases(s1, s2) == {
+        "near_median_decision": 2,
+        "shortest_life": 9,
+        "warning_fallback": 3,
+        "zero_fault": 2,
+    }
