@@ -1,0 +1,604 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AeroPredict maintenance decision explanation v1",
+  "description": "A single ADR 023 decision or injected-fault diagnostic. RUL and trends use two-decimal precision. SHAP explains the raw model output in RUL cycles. Confidence describes warning and check status.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "subset",
+    "unit_id",
+    "cycle",
+    "model",
+    "fold",
+    "type",
+    "predicted_rul",
+    "threshold",
+    "m4_interval",
+    "maintenance_cycle",
+    "drivers",
+    "counter_evidence",
+    "autoencoder",
+    "sensor_checks",
+    "confidence",
+    "sources",
+    "text"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "subset": {
+      "enum": [
+        "FD001",
+        "FD003"
+      ]
+    },
+    "unit_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cycle": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "model": {
+      "enum": [
+        "gru",
+        "xgboost"
+      ]
+    },
+    "fold": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        { "type": "null" }
+      ]
+    },
+    "type": {
+      "enum": [
+        "point_estimate",
+        "warning_fallback",
+        "sensor_fault"
+      ]
+    },
+    "predicted_rul": {
+      "type": "number",
+      "minimum": 0
+    },
+    "threshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input",
+        "operator",
+        "value"
+      ],
+      "properties": {
+        "input": {
+          "enum": [
+            "predicted_rul",
+            "m4_lower_bound",
+            "clean_predicted_rul"
+          ]
+        },
+        "operator": { "const": "<=" },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "m4_interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "lower",
+        "upper"
+      ],
+      "properties": {
+        "level": { "const": 0.9 },
+        "lower": {
+          "type": "number",
+          "minimum": 0
+        },
+        "upper": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "maintenance_cycle": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        { "type": "null" }
+      ]
+    },
+    "drivers": {
+      "type": "array",
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/driver" }
+    },
+    "counter_evidence": {
+      "anyOf": [
+        { "$ref": "#/$defs/counterEvidence" },
+        { "type": "null" }
+      ]
+    },
+    "autoencoder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "warning",
+        "score",
+        "threshold"
+      ],
+      "properties": {
+        "warning": {
+          "anyOf": [
+            { "type": "boolean" },
+            { "type": "null" }
+          ]
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            { "type": "null" }
+          ]
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "sensor_checks": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repeat",
+            "zero",
+            "range"
+          ],
+          "properties": {
+            "repeat": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21
+              },
+              "uniqueItems": true
+            },
+            "zero": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21
+              },
+              "uniqueItems": true
+            },
+            "range": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 21
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "reasons"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "normal",
+            "low"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ae_warning",
+              "ae_unavailable",
+              "checks_unavailable",
+              "repeat",
+              "zero",
+              "range"
+            ]
+          },
+          "uniqueItems": true,
+          "maxItems": 5
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "decision",
+        "predicted_rul",
+        "threshold",
+        "m4_interval",
+        "maintenance_cycle",
+        "shap",
+        "trend",
+        "autoencoder",
+        "sensor_checks",
+        "confidence"
+      ],
+      "properties": {
+        "identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "predicted_rul": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threshold": {
+          "type": "string",
+          "minLength": 1
+        },
+        "m4_interval": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maintenance_cycle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fault": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shap": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trend": {
+          "type": "string",
+          "minLength": 1
+        },
+        "autoencoder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sensor_checks": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confidence": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "fallback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "warning_streak",
+        "fixed_interval"
+      ],
+      "properties": {
+        "warning_streak": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fixed_interval": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "fault": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "sensor",
+        "cycles"
+      ],
+      "properties": {
+        "kind": { "const": "zero" },
+        "sensor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 21
+        },
+        "cycles": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "en",
+        "tr"
+      ],
+      "properties": {
+        "en": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tr": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": { "const": "point_estimate" }
+        }
+      },
+      "then": {
+        "properties": {
+          "subset": { "const": "FD001" },
+          "fold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maintenance_cycle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "threshold": {
+            "properties": {
+              "input": { "const": "predicted_rul" }
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "fallback"
+              ]
+            },
+            {
+              "required": [
+                "fault"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": { "const": "warning_fallback" }
+        }
+      },
+      "then": {
+        "properties": {
+          "subset": { "const": "FD003" },
+          "fold": { "type": "null" },
+          "maintenance_cycle": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "autoencoder": {
+            "properties": {
+              "warning": { "const": true }
+            }
+          },
+          "threshold": {
+            "properties": {
+              "input": { "const": "m4_lower_bound" }
+            }
+          },
+          "sources": {
+            "required": [
+              "fallback"
+            ]
+          }
+        },
+        "required": [
+          "fallback"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "fault"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": { "const": "sensor_fault" }
+        }
+      },
+      "then": {
+        "properties": {
+          "subset": { "const": "FD001" },
+          "fold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "model": { "const": "gru" },
+          "maintenance_cycle": { "type": "null" },
+          "threshold": {
+            "properties": {
+              "input": { "const": "clean_predicted_rul" }
+            }
+          },
+          "sources": {
+            "required": [
+              "fault"
+            ]
+          }
+        },
+        "required": [
+          "fault"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "fallback"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "confidence": {
+            "properties": {
+              "level": { "const": "normal" }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "confidence": {
+            "properties": {
+              "reasons": { "maxItems": 0 }
+            }
+          },
+          "autoencoder": {
+            "properties": {
+              "warning": { "const": false }
+            }
+          },
+          "sensor_checks": {
+            "type": "object",
+            "properties": {
+              "repeat": { "maxItems": 0 },
+              "zero": { "maxItems": 0 },
+              "range": { "maxItems": 0 }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "confidence": {
+            "properties": {
+              "reasons": { "minItems": 1 }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "driver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensor",
+        "shap_rul_cycles",
+        "trend_sigma",
+        "observed_cycles"
+      ],
+      "properties": {
+        "sensor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 21
+        },
+        "shap_rul_cycles": {
+          "type": "number",
+          "exclusiveMaximum": 0
+        },
+        "trend_sigma": {
+          "anyOf": [
+            { "type": "number" },
+            { "type": "null" }
+          ]
+        },
+        "observed_cycles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    },
+    "counterEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensor",
+        "shap_rul_cycles",
+        "trend_sigma",
+        "observed_cycles"
+      ],
+      "properties": {
+        "sensor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 21
+        },
+        "shap_rul_cycles": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trend_sigma": {
+          "anyOf": [
+            { "type": "number" },
+            { "type": "null" }
+          ]
+        },
+        "observed_cycles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    }
+  }
+}

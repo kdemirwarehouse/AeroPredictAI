@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.11,<1", "nbformat>=5.10,<6", "nbclient>=0.10,<1", "ipykernel>=6.29,<8", "jupyterlab>=4,<5"]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "nbformat>=5.10,<6", "nbclient>=0.10,<1", "ipykernel>=6.29,<8", "jupyterlab>=4,<5", "jsonschema>=4.18,<5"]
 dl = ["torch>=2.4"]
 xai = ["shap>=0.46"]
 # Informational: zero-shot foundation models (ADR 013). Install in a separate .venv-fm; the
@@ -31,6 +31,9 @@ fm = ["torch>=2.7", "chronos-forecasting>=3", "timesfm[torch]>=2.0", "uni2ts>=2.
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"aeropredict.explain" = ["schema.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
