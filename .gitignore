@@ -10,3 +10,6 @@ __pycache__/
 /artifacts/
 dist/
 .venv-fm/
+/mlflow.db
+/mlflow.db-*
+/mlruns/
