@@ -21,7 +21,7 @@ from aeropredict.config import project_root
 DEFAULT_DB_NAME = "mlflow.db"
 DEFAULT_ARTIFACT_DIR = "mlruns"
 
-_METRIC_INVALID_RE = re.compile(r"[^A-Za-z0-9_\-. /:]")
+_METRIC_INVALID_RE = re.compile(r"[^A-Za-z0-9_\-. /]")
 _MAX_PARAM_LEN = 500
 _MAX_TAG_LEN = 5000
 
