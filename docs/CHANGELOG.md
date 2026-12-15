@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Day 6 MLflow tracking and backfill (ADR 024, pre-registered before code): added optional `mlops` extra (`mlflow>=2.16`, `optuna>=4`), git-ignored local `mlflow.db` and `mlruns/`, isolated all `mlflow` imports inside `src/aeropredict/tracking/` (`mlflow_utils.py`, `backfill.py`, `live.py`), added `scripts/backfill_mlflow.py`, and added opt-in `--mlflow` flags (default off) to `evaluate_cv.py`, `evaluate_conformal.py`, and `evaluate_cost_ranking.py`. Backfilled 18 ADR 006–023 experiments (139 runs, 9,626 metrics verified at 0 difference; idempotent on rerun); skipped ADR 015 FD002/FD004 due to absent local summary files. No official test was opened and no model was trained.
+- Clarified in ADR 022 that the `L = 5` `XGBoost − GRU` bootstrap interval (`[-0.001469, -0.000016]`) is observational and outside the pre-registered reselection rule, and updated the README Key findings cost bullet to lead with the primary `L = 10` comparison and planning-time spread (`0.00118` to `0.00568`).
 - Closed Day 5 with a local read-only notebook for conformal intervals, anomaly warnings, sensor faults, maintenance cost, and decision explanations. The README summarizes the saved results and the roadmap and handoff prepare MLflow tracking, Optuna tuning, and model registration for Day 6. No official test was opened and no project model was trained.
 - Updated English and Turkish decision-card text to describe sensor contributions as model evidence (ADR 023). Cards retain the recorded numbers and schema.
 

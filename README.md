@@ -224,6 +224,18 @@ python scripts/generate_figures.py --subset FD001 --stage decision_explanations
 
 The first command uses the existing ADR 018 model checkpoints, ADR 020 cycle and outcome tables, and matching ADR 021 attributions. It writes one `decision_explanations.jsonl` per subset, `decision_explanations_summary.{json,md}` under `artifacts/metrics/FD001/`, and bilingual Markdown cards under `artifacts/reports/decision_cards/`. The figure stage plots the representative decision, sensor-replacement comparison, and agreement between models. The evaluation uses training histories and saved models.
 
+## Experiment tracking
+
+[ADR 024](docs/DECISIONS.md#adr-024--mlflow-tracking-and-historical-backfill) adds local-only MLflow experiment tracking backed by `mlflow.db` (SQLite) and `mlruns/` at the repository root (both git-ignored; no remote server or credentials). The base install and CI run without `mlflow`; all `mlflow` imports stay inside `src/aeropredict/tracking/`.
+
+```bash
+python -m pip install -e ".[dev,mlops]"
+python scripts/backfill_mlflow.py
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+`scripts/backfill_mlflow.py` idempotently imports saved ADR 006–023 JSON/CSV summaries without rerunning experiments or opening official test sets and verifies zero numeric difference against every source file. For new runs, pass `--mlflow` (off by default) to `scripts/evaluate_cv.py`, `scripts/evaluate_conformal.py`, or `scripts/evaluate_cost_ranking.py`.
+
 ## Visualizations
 
 ![Validation and official test RMSE for the four baselines](artifacts/figures/FD001/model_comparison.png)

@@ -952,4 +952,28 @@ Ran `python scripts/explain_decisions.py` and `python scripts/generate_figures.p
 - **Verification.** After backfill, every logged metric in MLflow is compared directly against the exact numeric value read from its source JSON/CSV file; the difference must be `0` (`abs(logged - source) == 0.0`) for every verified metric. Unit tests verify core package import without `mlflow`, unchanged `evaluate_cv` behavior when `--mlflow` is off, backfill idempotency, and exact metric parity.
 - **Alternatives.** Hosted MLflow server, Weights & Biases, or copying full prediction/checkpoint binaries into `mlruns/`. Rejected to keep all experiment data local, lightweight, offline-capable, and credential-free.
 - **Trade-offs.** SQLite is single-writer and local to the workstation, so historical MLflow state is reproducible via `scripts/backfill_mlflow.py` rather than committed to Git. Experiments whose local artifacts are absent (such as FD002/FD004 ADR 015 runs in checkouts that only retain validation summaries) cannot be backfilled from raw files and remain documented in their ADRs.
-- **Status.** Pre-registered before implementation. Backfill counts, skipped experiments, and verification outcomes will be appended once executed.
+- **Status.** Accepted. Results and verification are recorded below.
+
+### ADR 024 results
+
+Installed `mlflow 3.18.1` and `optuna 5.1.0` via `python -m pip install -e ".[dev,mlops]"` and ran `python scripts/backfill_mlflow.py` twice against local `sqlite:///mlflow.db` (artifact root `mlruns/`). No official NASA test file was opened (no new row in [docs/TEST_LEDGER.md](TEST_LEDGER.md)) and no model was trained or refitted.
+
+- **Backfill counts.** **18 experiments** and **139 runs** (18 parent runs and 121 child runs) were imported on the first run (`Runs created: 139`, `Runs reused: 0`). Rerunning `scripts/backfill_mlflow.py` confirmed idempotency (`Runs created: 0`, `Runs reused: 139`).
+  - `benchmark-card-fd001`: 37 runs (1 parent + 36 candidates across ADR 006–010, 013–014, 019; `official_test_opened=false`)
+  - `day2-official-test-fd001`: 8 runs (ADR 008; `official_test_opened=true`, ledger row 4)
+  - `cnn-diagnosis-fd001`: 3 runs (ADR 009/010; `official_test_opened=false`)
+  - `conformal-v1-fd001` (13 runs, CV) and `conformal-v1-official-test-fd001` (2 runs, `official_test_opened=true`, ledger row 5) (ADR 011)
+  - `benchmark-card-fd003` (8 runs) and `transfer-fd001-to-fd003` (5 runs) (ADR 012; `official_test_opened=false`)
+  - `zeroshot-v1-fd001` (6 runs, ADR 013) and `zeroshot-v2-fd001` (6 runs, ADR 014)
+  - `conformal-v2-fd001` (17 runs, CV) and `conformal-v2-official-test-fd001` (2 runs, `official_test_opened=true`, ledger row 6) (ADR 016)
+  - `anomaly-detection-fd001`: 3 runs (ADR 017)
+  - `sensor-faults-fd001`: 3 runs (ADR 018)
+  - `onset-labels-fd001`: 4 runs (ADR 019)
+  - `maintenance-simulator`: 5 runs (ADR 020)
+  - `shap-faithfulness`: 3 runs (ADR 021)
+  - `cost-ranking-fd001`: 10 runs (ADR 022)
+  - `decision-explanations`: 4 runs (ADR 023)
+- **Skipped experiments (2).** `operating-conditions-fd002` and `operating-conditions-fd004` (ADR 015) were skipped because neither `opnorm_report.json` nor `benchmark_card.json` is present in `artifacts/metrics/FD002/` or `artifacts/metrics/FD004/` in this checkout (only validation summaries exist locally).
+- **Exact metric parity.** Every logged numeric metric was read back from SQLite and compared against its verbatim source value: **9,626 metrics verified with `0` difference** (`0` mismatches).
+- **UI and test verification.** Verified `mlflow ui --backend-store-uri sqlite:///mlflow.db` renders all 18 backfilled experiments locally and displays the 37 runs of `benchmark-card-fd001` sorted by `rmse_mean` (GRU leading at `17.3291...`). `ruff check .` and `ruff format --check .` passed across all 155 files. `pytest` passed 3/3 non-MLflow tracking tests (3 skipped via `importorskip`) before installing `mlops`, and passed **264 tests** (1 optional Chronos skip) after installing `mlops`.
+- **Limits.** Local SQLite state (`mlflow.db` and `mlruns/`) stays untracked by Git and is rebuilt locally via `scripts/backfill_mlflow.py`. ADR 015 FD002/FD004 metrics remain documented in ADR 015 until local summary artifacts are regenerated.

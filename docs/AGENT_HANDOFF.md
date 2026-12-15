@@ -2,7 +2,7 @@
 
 ## Last completed task
 
-Day 5 consolidated the reliability and maintenance studies and prepared the [Day 6 starting point](#day-6-starting-point).
+Day 6 local MLflow experiment tracking and historical ADR 006–023 backfill (ADR 024). Next: Optuna hyperparameter tuning and local MLflow model registry entry for the reference GRU bundle.
 
 ## Day 1 setup
 
@@ -168,5 +168,14 @@ Local verification uses `python -m ruff check .`, `python -m ruff format --check
 ### Official test and branch rules
 
 Keep `test_FDxxx.txt` and `RUL_FDxxx.txt` closed during tuning and model selection. Freeze model, calibration and decision choices on validation under a recorded ADR before any future authorized official test scoring. Record every official test opening, including failed or rejected runs, in the [test ledger](TEST_LEDGER.md) in the same commit as the result. The ledger has six historical FD001 entries and the FD002–FD004 official tests remain unopened. The Day 5 closing review added no entries.
+
+## Day 6 · MLflow tracking and backfill
+
+[ADR 024](DECISIONS.md#adr-024--mlflow-tracking-and-historical-backfill). Install optional MLOps tools with `python -m pip install -e ".[dev,mlops]"` (base install and CI remain free of `mlflow`/`optuna`; every `mlflow` import stays inside `src/aeropredict/tracking/`). Local SQLite store is `mlflow.db` and artifact root is `mlruns/` at repo root (both git-ignored, no remote server or credentials).
+
+- **Historical backfill:** `python scripts/backfill_mlflow.py` imports saved JSON/CSV summaries under `artifacts/metrics/` into 18 MLflow experiments and 139 runs (18 parent + 121 child), verifying 9,626 metrics against source files with `0` difference. Rerunning is idempotent (`backfill_key` uses source-file SHA-256 digests). `operating-conditions-fd002` and `operating-conditions-fd004` (ADR 015) are skipped because their local summary JSONs are absent in this checkout.
+- **Live runs:** pass `--mlflow` (default off) to `scripts/evaluate_cv.py`, `scripts/evaluate_conformal.py`, or `scripts/evaluate_cost_ranking.py` to log git commit/dirty state, config params, per-fold and summary metrics, ADR tag, duration, and output file paths + SHA-256 digests. Leaving `--mlflow` off keeps behavior and outputs identical.
+- **Inspect UI:** `mlflow ui --backend-store-uri sqlite:///mlflow.db`. Verified locally on `benchmark-card-fd001` (37 runs).
+- **Next Day 6 steps:** register the reference ADR 008 GRU + ADR 016 M4 calibration bundle in the local SQLite model registry, then run pre-registered engine-grouped Optuna tuning for CNN, Transformer, and GRU under the same protocol. Official tests remain closed (no new ledger row).
 
 [AGENTS.md](../AGENTS.md#branch-and-pr-workflow) applies equally to Claude Code, Codex, and other agents. Work on a branch and open a PR. The repository owner alone merges after CI passes.
