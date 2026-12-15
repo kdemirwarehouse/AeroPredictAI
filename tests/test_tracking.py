@@ -315,6 +315,13 @@ def test_mlflow_imports_confined_to_tracking_package() -> None:
         assert not any(token in text for token in banned), path
 
 
+def _read_predictions(metrics_dir: Path) -> pd.DataFrame:
+    parquet = metrics_dir / "cv_predictions.parquet"
+    if parquet.is_file():
+        return pd.read_parquet(parquet)
+    return pd.read_csv(metrics_dir / "cv_predictions.csv")
+
+
 def test_evaluate_cv_outputs_unchanged_without_mlflow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -353,7 +360,11 @@ def test_evaluate_cv_outputs_unchanged_without_mlflow(
     eval_cv_script.main()
 
     assert not (tmp_path / "mlflow.db").exists()
-    for name in ("cv_predictions.csv", "cv_metrics.csv", "cv_summary.csv", "cv_bands.csv"):
+    pd.testing.assert_frame_equal(
+        _read_predictions(direct_data.metrics_dir()),
+        _read_predictions(cli_data.metrics_dir()),
+    )
+    for name in ("cv_metrics.csv", "cv_summary.csv", "cv_bands.csv"):
         left = pd.read_csv(direct_data.metrics_dir() / name)
         right = pd.read_csv(cli_data.metrics_dir() / name)
         pd.testing.assert_frame_equal(left, right)
@@ -409,7 +420,11 @@ def test_evaluate_cv_with_mlflow_flag_logs_and_keeps_outputs_identical(
     )
     eval_cv_script.main()
 
-    for name in ("cv_predictions.csv", "cv_metrics.csv", "cv_summary.csv", "cv_bands.csv"):
+    pd.testing.assert_frame_equal(
+        _read_predictions(off_data.metrics_dir()),
+        _read_predictions(on_data.metrics_dir()),
+    )
+    for name in ("cv_metrics.csv", "cv_summary.csv", "cv_bands.csv"):
         pd.testing.assert_frame_equal(
             pd.read_csv(off_data.metrics_dir() / name),
             pd.read_csv(on_data.metrics_dir() / name),
