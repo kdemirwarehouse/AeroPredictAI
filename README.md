@@ -7,7 +7,7 @@
 - **FD001 model selection.** GRU leads grouped cross-validation at 17.33 cycles RMSE. On 100 official test endpoints, LSTM, MLP, GRU, and XGBoost span just 14.56–15.58 cycles, giving no clear separation among the four. The frozen CV selection remains GRU. [ADR 008](docs/DECISIONS.md#adr-008--day-2-model-selection), [test ledger](docs/TEST_LEDGER.md#fd001).
 - **Uncertainty near failure.** On the recorded FD001 test, the nominal 90% M4 interval covered 92.0% overall. At RUL 0–30, its mean width fell from 47.3 to 17.4 cycles and it covered all 25 engines. Coverage was 75.0% in the 30–80 band. [ADR 011](docs/DECISIONS.md#adr-011--conformal-prediction-intervals), [ADR 016](docs/DECISIONS.md#adr-016--conformal-intervals-v2-narrower-near-failure).
 - **Shift and warning fallback.** The GRU incurred a +17.37-cycle RMSE penalty on FD003 training engines. The autoencoder flagged 97.5% of cluster B cutoffs. At a 10-cycle planning time, routing warned engines to a fixed schedule reduced simulated GRU failures from 44 to 0 out of 100. [ADR 012](docs/DECISIONS.md#adr-012--fd001-to-fd003-transfer), [ADR 017](docs/DECISIONS.md#adr-017--anomaly-detection-health-score-and-out-of-distribution-alert), [ADR 020](docs/DECISIONS.md#adr-020--maintenance-decision-simulator).
-- **Error and maintenance cost.** In the FD001 primary comparison, cost rank correlated 0.571 with overall CV RMSE rank and 0.524 with near-failure RMSE rank. At **L = 5** cycles and failure cost ratio 10, XGBoost led P2 at 0.005078 cost per cycle with zero simulated failures. [ADR 022](docs/DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity).
+- **Error and maintenance cost.** At the primary FD001 setting (**L = 10**, failure cost ratio 10), Random Forest (0.005093), GRU (0.005095), and XGBoost (0.005111) show no significant P2 cost difference (all with zero simulated failures; Random Forest − GRU = −0.0000021 [−0.0000402, 0.0000353]), and cost rank correlated 0.571 with overall CV RMSE rank (0.524 with 0–30 RMSE rank). As planning time lengthens, the P2 cost spread across families widens from 0.00118 at L = 5 to 0.00568 at L = 30; XGBoost's leads at L = 5 (0.005078) and L = 30 (0.005651) are observational. [ADR 022](docs/DECISIONS.md#adr-022--cost-based-model-ranking-and-planning-time-sensitivity).
 - **SHAP faithfulness and sensor faults.** Replacing the three leading SHAP sensors changed predictions by 16.63 cycles for XGBoost and 17.82 for GRU, versus 7.14 and 8.54 for random replacement. The injected sensor ranked first in 92.6% of GRU zero faults and 95.5% of scale faults. These results cover the tested interventions. [ADR 021](docs/DECISIONS.md#adr-021--shap-explanations-and-their-faithfulness).
 - **Decision cards.** GRU and XGBoost emphasize different sensors for the same type of maintenance decision on the same engine (mean Jaccard 0.303). The cards describe the sensor contributions as evidence the model relied on for its RUL estimate. The physical cause of engine failure remains unestablished. [ADR 023](docs/DECISIONS.md#adr-023--explaining-maintenance-decisions).
 
@@ -223,6 +223,18 @@ python scripts/generate_figures.py --subset FD001 --stage decision_explanations
 ```
 
 The first command uses the existing ADR 018 model checkpoints, ADR 020 cycle and outcome tables, and matching ADR 021 attributions. It writes one `decision_explanations.jsonl` per subset, `decision_explanations_summary.{json,md}` under `artifacts/metrics/FD001/`, and bilingual Markdown cards under `artifacts/reports/decision_cards/`. The figure stage plots the representative decision, sensor-replacement comparison, and agreement between models. The evaluation uses training histories and saved models.
+
+## Experiment tracking
+
+[ADR 024](docs/DECISIONS.md#adr-024--mlflow-tracking-and-historical-backfill) adds local-only MLflow experiment tracking backed by `mlflow.db` (SQLite) and `mlruns/` at the repository root (both git-ignored; no remote server or credentials). The base install and CI run without `mlflow`; all `mlflow` imports stay inside `src/aeropredict/tracking/`.
+
+```bash
+python -m pip install -e ".[dev,mlops]"
+python scripts/backfill_mlflow.py
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+`scripts/backfill_mlflow.py` idempotently imports saved ADR 006–023 JSON/CSV summaries without rerunning experiments or opening official test sets and verifies zero numeric difference against every source file. For new runs, pass `--mlflow` (off by default) to `scripts/evaluate_cv.py`, `scripts/evaluate_conformal.py`, or `scripts/evaluate_cost_ranking.py`.
 
 ## Visualizations
 

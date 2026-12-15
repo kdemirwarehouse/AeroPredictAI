@@ -331,3 +331,12 @@ Run `python scripts/explain_decisions.py` (76.5 s with the existing ADR 021 cach
 ## Day 5 · Complete · 2026-12-14
 
 SHAP-targeted sensor replacement moved saved predictions more than random replacement in all six comparisons. The FD001 maintenance cost ranking varied with planning time, and no candidate met the primary cost-based reselection rule. The two models' decision sensor sets averaged 0.303 Jaccard, so the bilingual cards identify the evidence behind each model's estimate. Day 2's GRU remains the selected model. The local [reliability notebook](../notebooks/05_reliability_and_decisions.ipynb) summarizes saved Day 4–5 results, and the [Day 6 handoff](AGENT_HANDOFF.md#day-6-starting-point) lists inputs and commands. [ADR 021–023](DECISIONS.md#adr-021--shap-explanations-and-their-faithfulness).
+
+## Day 6 · Local MLflow tracking and historical backfill · 2026-12-15
+
+[ADR 024](DECISIONS.md#adr-024--mlflow-tracking-and-historical-backfill) was committed and pushed before implementation. Added the optional `mlops = ["mlflow>=2.16", "optuna>=4"]` dependency group, git-ignored local `mlflow.db` and `mlruns/`, implemented `src/aeropredict/tracking/` (`mlflow_utils.py`, `backfill.py`, `live.py`), added `scripts/backfill_mlflow.py`, and added opt-in `--mlflow` flags (default off) to `evaluate_cv.py`, `evaluate_conformal.py`, and `evaluate_cost_ranking.py`. No official test set was opened (no new [test ledger](TEST_LEDGER.md) row) and no model was trained or refitted.
+
+- **Backfill summary.** `python scripts/backfill_mlflow.py` imported **18 experiments** and **139 runs** (18 parent + 121 child runs) from saved ADR 006–023 summaries under `artifacts/metrics/`, with `source=backfill`, `adr`, `subset`, `family`, `variant`, `protocol`, `official_test_opened` (matching `TEST_LEDGER.md`), and source file path + SHA-256 tags. Rerunning confirmed idempotency (`0` created, `139` reused).
+- **Skipped (2).** `operating-conditions-fd002` and `operating-conditions-fd004` (ADR 015) were skipped because their local summary JSON files are absent in this checkout.
+- **Verification.** All **9,626 backfilled metrics** matched their source files with `0` difference. `mlflow ui --backend-store-uri sqlite:///mlflow.db` loaded locally and displayed all 18 experiments and the 37 runs of `benchmark-card-fd001`. Ruff passed, and pytest passed 264 tests (1 optional Chronos skip).
+- **Prior review note.** Clarified ADR 022's `L = 5` `XGBoost − GRU` interval as observational and updated README's cost finding to lead with the `L = 10` primary result.

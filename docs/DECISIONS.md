@@ -900,7 +900,7 @@ Reference rows show cost per cycle · failure count.
 | P1 | 0.008652 · 1 | 0.008652 · 1 | 0.008652 · 1 | 0.008652 · 1 |
 | P5 | 0.004871 · 0 | 0.004871 · 0 | 0.004871 · 0 | 0.004871 · 0 |
 
-- **Lead-time winners and paired differences from GRU.** At L = 5, XGBoost is first; Δ = -0.000497 [-0.001469, -0.000016]. At L = 10, Random Forest is first; Δ = -0.000002 [-0.000040, 0.000035]. At L = 20, LSTM is first; Δ = -0.000082 [-0.000220, 0.000062]. At L = 30, XGBoost is first; Δ = -0.001189 [-0.002869, -0.000029]. Intervals are paired 95% engine bootstrap intervals. The L = 30 XGBoost difference is observational, outside the pre-registered rule; it is not a Day 6 reselection candidate. The reselection rule applies only to the primary L = 10, ratio 10 comparison.
+- **Lead-time winners and paired differences from GRU.** At L = 5, XGBoost is first; Δ = -0.000497 [-0.001469, -0.000016]. At L = 10, Random Forest is first; Δ = -0.000002 [-0.000040, 0.000035]. At L = 20, LSTM is first; Δ = -0.000082 [-0.000220, 0.000062]. At L = 30, XGBoost is first; Δ = -0.001189 [-0.002869, -0.000029]. Intervals are paired 95% engine bootstrap intervals. The L = 30 XGBoost difference is observational, outside the pre-registered rule; it is not a Day 6 reselection candidate. At L = 5, the XGBoost − GRU interval also lies entirely below zero ([−0.001469, −0.000016]); this is observational, outside the pre-registered rule, and not a Day 6 reselection candidate. The reselection rule applies only to the primary L = 10, ratio 10 comparison.
 - **Rank agreement and reading.** Spearman correlation between the L = 10 order and L = 20 is 0.524; between L = 10 and L = 30 it is 0.524. XGBoost rises to first at L = 30, LSTM rises to first at L = 20, GRU falls to fifth at L = 30, and CNN v2 remains eighth.
 - **Verification and limits.** Python 3.12 pytest passed 245 tests with one optional Chronos test skipped; Ruff lint and format checks passed. Three cost-ranking figures were regenerated. Results use one simulated regime, one repeat, 100 validation engines, and thresholds fixed inside engine bootstrap intervals; historical RMSE uses 15 folds while cost uses repeat zero. PatchTST is absent due to the frozen time budget. Day 2 GRU selection is unchanged. No official test set was opened.
 
@@ -931,3 +931,49 @@ Ran `python scripts/explain_decisions.py` and `python scripts/generate_figures.p
 - **Transferred warnings.** All 47 GRU fallback records had low confidence and included at least one ADR 012 shift sensor. Counts for sensors 6, 7, 12, 15, 20 and 21 were 45, 15, 28, 1, 0 and 0, respectively. The source-fitted XGBoost checkpoint was unavailable, so its FD003 fallbacks were skipped. M4 uses FD001 calibration and coverage under shift is uncertain.
 - **Registered examples.** FD001 engines 49 (cycle 198, 18.26 predicted RUL) and 39 (cycle 114, 19.58 predicted RUL), FD003 engine 97 (five warnings by cycle 5, fallback schedule cycle 125), and FD001 engine 26 (sensor 14 zeroed over 15 cycles, RUL 19.35 clean and 130.87 after injection at cycle 179). In the last case the checks flagged repeated values, zero and range, and the autoencoder replay score was unavailable.
 - **Outputs and verification.** Both JSONL datasets and all four card records validated against schema 1.0.0. The study emitted eight Markdown cards and three figures. Ruff lint and format checks passed. Pytest passed 258 cases with one optional Chronos skip, using a writable temporary test directory on Windows. The experiment uses simulated observations, one validation repeat, and the historical cost/lead-time setting. The official test ledger required no new entry.
+
+## ADR 024 · MLflow tracking and historical backfill
+
+- **Context.** Days 1–5 produced saved experiment summaries across ADRs 006–023 under `artifacts/metrics/`, each with its own JSON/CSV format and script. Before Day 6 hyperparameter tuning (Optuna) and model registry work begin, the project needs unified local experiment tracking so both historical studies and new runs can be queried, compared, and audited from one store without rerunning finished experiments or opening any official test set. This ADR is committed and pushed before any tracking code is written.
+- **Storage (local only).** Tracking uses a local SQLite backend store at `<repo>/mlflow.db` (also required for MLflow's local model registry) and `<repo>/mlruns/` for MLflow artifacts. Both `mlflow.db` (including SQLite journal files `mlflow.db-*`) and `mlruns/` are added to `.gitignore`. No remote tracking server, cloud service, user account, or credential is used.
+- **Optional dependency isolation.** `pyproject.toml` adds an optional extra `mlops = ["mlflow>=2.16", "optuna>=4"]`. The base installation and CI (`pip install -e ".[dev]"`) remain free of `mlflow` and `optuna`. Every `mlflow` import lives strictly inside `src/aeropredict/tracking/`, and invoking tracking without `mlflow` installed raises a clear `ImportError` explaining how to install `.[mlops]`.
+- **Opt-in logging for new runs.** `scripts/evaluate_cv.py`, `scripts/evaluate_conformal.py`, and `scripts/evaluate_cost_ranking.py` add an opt-in `--mlflow` flag (default off). When disabled, script behavior and output files are unchanged. When enabled, runs record: git commit SHA and working-tree `dirty` status, subset, protocol (folds, repeats, seed), candidate name and family, configuration parameters, per-fold and summary metrics (including main RMSE at true RUL ≤ 150, RUL-band metrics, PHM, and duration where applicable), the governing ADR identifier, and relative paths (with SHA-256 digests) of generated output files.
+- **Historical backfill (read-only, verbatim, idempotent).** `scripts/backfill_mlflow.py` imports saved JSON/CSV summaries under `artifacts/` into MLflow without rerunning any experiment, training any model, or opening any official NASA test file (`test_FDxxx.txt` or `RUL_FDxxx.txt`). Each historical experiment creates one parent run and one child run per candidate or variant. Standard tags on backfilled runs are: `source=backfill`, `adr`, `subset`, `family`, `variant`, `protocol`, and `official_test_opened` (`true` or `false` matching [docs/TEST_LEDGER.md](TEST_LEDGER.md)). All numeric metrics are copied verbatim from their source files with zero recomputation or rounding. Large data, prediction, and model files are not copied into `mlruns/`; instead, source file relative paths and SHA-256 digests are recorded as tags. Backfill runs carry a deterministic idempotency key derived from the experiment key and source-file SHA-256 digests so rerunning `scripts/backfill_mlflow.py` creates zero duplicate runs.
+- **Scope.** Historical backfill covers:
+  - Benchmark card and CV / official selection studies (ADR 006–010, 015, 019),
+  - Conformal prediction intervals v1 and v2 (ADR 011, 016),
+  - FD001-to-FD003 transfer (ADR 012),
+  - Zero-shot foundation models v1 and v2 (ADR 013, 014),
+  - Anomaly detection health score and OOD alerts (ADR 017),
+  - Sensor fault robustness (ADR 018),
+  - Maintenance decision simulator and cost-based model ranking (ADR 020, 022),
+  - SHAP faithfulness and maintenance decision explanations (ADR 021, 023).
+  Any experiment whose saved source files are absent from the local checkout is skipped and reported explicitly in the backfill summary.
+- **Verification.** After backfill, every logged metric in MLflow is compared directly against the exact numeric value read from its source JSON/CSV file; the difference must be `0` (`abs(logged - source) == 0.0`) for every verified metric. Unit tests verify core package import without `mlflow`, unchanged `evaluate_cv` behavior when `--mlflow` is off, backfill idempotency, and exact metric parity.
+- **Alternatives.** Hosted MLflow server, Weights & Biases, or copying full prediction/checkpoint binaries into `mlruns/`. Rejected to keep all experiment data local, lightweight, offline-capable, and credential-free.
+- **Trade-offs.** SQLite is single-writer and local to the workstation, so historical MLflow state is reproducible via `scripts/backfill_mlflow.py` rather than committed to Git. Experiments whose local artifacts are absent (such as FD002/FD004 ADR 015 runs in checkouts that only retain validation summaries) cannot be backfilled from raw files and remain documented in their ADRs.
+- **Status.** Accepted. Results and verification are recorded below.
+
+### ADR 024 results
+
+Installed `mlflow 3.18.1` and `optuna 5.1.0` via `python -m pip install -e ".[dev,mlops]"` and ran `python scripts/backfill_mlflow.py` twice against local `sqlite:///mlflow.db` (artifact root `mlruns/`). No official NASA test file was opened (no new row in [docs/TEST_LEDGER.md](TEST_LEDGER.md)) and no model was trained or refitted.
+
+- **Backfill counts.** **18 experiments** and **139 runs** (18 parent runs and 121 child runs) were imported on the first run (`Runs created: 139`, `Runs reused: 0`). Rerunning `scripts/backfill_mlflow.py` confirmed idempotency (`Runs created: 0`, `Runs reused: 139`).
+  - `benchmark-card-fd001`: 37 runs (1 parent + 36 candidates across ADR 006–010, 013–014, 019; `official_test_opened=false`)
+  - `day2-official-test-fd001`: 8 runs (ADR 008; `official_test_opened=true`, ledger row 4)
+  - `cnn-diagnosis-fd001`: 3 runs (ADR 009/010; `official_test_opened=false`)
+  - `conformal-v1-fd001` (13 runs, CV) and `conformal-v1-official-test-fd001` (2 runs, `official_test_opened=true`, ledger row 5) (ADR 011)
+  - `benchmark-card-fd003` (8 runs) and `transfer-fd001-to-fd003` (5 runs) (ADR 012; `official_test_opened=false`)
+  - `zeroshot-v1-fd001` (6 runs, ADR 013) and `zeroshot-v2-fd001` (6 runs, ADR 014)
+  - `conformal-v2-fd001` (17 runs, CV) and `conformal-v2-official-test-fd001` (2 runs, `official_test_opened=true`, ledger row 6) (ADR 016)
+  - `anomaly-detection-fd001`: 3 runs (ADR 017)
+  - `sensor-faults-fd001`: 3 runs (ADR 018)
+  - `onset-labels-fd001`: 4 runs (ADR 019)
+  - `maintenance-simulator`: 5 runs (ADR 020)
+  - `shap-faithfulness`: 3 runs (ADR 021)
+  - `cost-ranking-fd001`: 10 runs (ADR 022)
+  - `decision-explanations`: 4 runs (ADR 023)
+- **Skipped experiments (2).** `operating-conditions-fd002` and `operating-conditions-fd004` (ADR 015) were skipped because neither `opnorm_report.json` nor `benchmark_card.json` is present in `artifacts/metrics/FD002/` or `artifacts/metrics/FD004/` in this checkout (only validation summaries exist locally).
+- **Exact metric parity.** Every logged numeric metric was read back from SQLite and compared against its verbatim source value: **9,626 metrics verified with `0` difference** (`0` mismatches).
+- **UI and test verification.** Verified `mlflow ui --backend-store-uri sqlite:///mlflow.db` renders all 18 backfilled experiments locally and displays the 37 runs of `benchmark-card-fd001` sorted by `rmse_mean` (GRU leading at `17.3291...`). `ruff check .` and `ruff format --check .` passed across all 155 files. `pytest` passed 3/3 non-MLflow tracking tests (3 skipped via `importorskip`) before installing `mlops`, and passed **264 tests** (1 optional Chronos skip) after installing `mlops`.
+- **Limits.** Local SQLite state (`mlflow.db` and `mlruns/`) stays untracked by Git and is rebuilt locally via `scripts/backfill_mlflow.py`. ADR 015 FD002/FD004 metrics remain documented in ADR 015 until local summary artifacts are regenerated.

@@ -23,6 +23,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=("all", "predictions", "simulate"), default="all")
     parser.add_argument("--budget-minutes", type=float, default=BUDGET_MINUTES)
+    parser.add_argument(
+        "--mlflow",
+        action="store_true",
+        help="Log this run's parameters, metrics, and output paths to local MLflow (ADR 024)",
+    )
+    parser.add_argument(
+        "--mlflow-uri",
+        default=None,
+        help="Optional MLflow tracking URI override when --mlflow is set",
+    )
     args = parser.parse_args()
     if not 0 < args.budget_minutes <= BUDGET_MINUTES:
         parser.error("--budget-minutes must be positive and at most 90")
@@ -43,6 +53,16 @@ def main() -> None:
         from aeropredict.maintenance.cost_report import run_ranking
 
         run_ranking(table, scores, meta, out)
+    if args.mlflow:
+        from aeropredict.tracking.live import log_cost_ranking_run
+
+        log_cost_ranking_run(
+            metrics_dir=out,
+            stage=args.stage,
+            budget_minutes=args.budget_minutes,
+            duration_seconds=perf_counter() - started,
+            tracking_uri=args.mlflow_uri,
+        )
 
 
 if __name__ == "__main__":
