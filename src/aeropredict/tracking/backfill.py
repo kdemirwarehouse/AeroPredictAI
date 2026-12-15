@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 
-from aeropredict.config import ROOT
+from aeropredict.config import project_root
 from aeropredict.tracking.mlflow_utils import (
     create_logged_run,
     ensure_experiment,
@@ -1205,7 +1205,7 @@ def discover_experiments(
     metrics_root: Path | None = None,
 ) -> tuple[list[ExperimentSpec], list[SkippedExperiment]]:
     """Discover all available ADR 006-023 saved summaries and list missing ones."""
-    root = metrics_root or (ROOT / "artifacts" / "metrics")
+    root = metrics_root or (project_root() / "artifacts" / "metrics")
     builders: Sequence[ExperimentSpec | SkippedExperiment] = [
         _build_benchmark_card(root, "FD001", "benchmark-card-fd001", "ADR 006-010, 013-014, 019"),
         _build_day2_official_test(root),

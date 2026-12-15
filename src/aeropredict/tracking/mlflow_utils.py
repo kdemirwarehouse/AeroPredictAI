@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from aeropredict.config import ROOT
+from aeropredict.config import project_root
 
 DEFAULT_DB_NAME = "mlflow.db"
 DEFAULT_ARTIFACT_DIR = "mlruns"
@@ -40,13 +40,13 @@ def require_mlflow() -> Any:
 
 def default_tracking_uri(repo_root: Path | None = None) -> str:
     """Return the local SQLite MLflow tracking URI at the repository root."""
-    root = (repo_root or ROOT).resolve()
+    root = (repo_root or project_root()).resolve()
     return f"sqlite:///{(root / DEFAULT_DB_NAME).as_posix()}"
 
 
 def default_artifact_uri(repo_root: Path | None = None) -> str:
     """Return the local ``mlruns/`` artifact root URI."""
-    root = (repo_root or ROOT).resolve()
+    root = (repo_root or project_root()).resolve()
     return (root / DEFAULT_ARTIFACT_DIR).as_uri()
 
 
@@ -80,7 +80,7 @@ def ensure_experiment(
 
 def git_metadata(repo_root: Path | None = None) -> dict[str, str]:
     """Return the current Git commit SHA and working-tree dirty flag."""
-    cwd = (repo_root or ROOT).resolve()
+    cwd = (repo_root or project_root()).resolve()
     sha = _run_git(["rev-parse", "HEAD"], cwd) or "unknown"
     status = _run_git(["status", "--porcelain"], cwd)
     dirty = "unknown" if status is None else ("true" if bool(status.strip()) else "false")
@@ -114,7 +114,7 @@ def file_sha256(path: Path) -> str:
 
 def relative_repo_path(path: Path, repo_root: Path | None = None) -> str:
     """Return a POSIX path relative to ``repo_root`` when possible."""
-    root = (repo_root or ROOT).resolve()
+    root = (repo_root or project_root()).resolve()
     resolved = path.resolve()
     try:
         return resolved.relative_to(root).as_posix()
